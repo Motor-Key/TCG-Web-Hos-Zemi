@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>細江ゼミオリジナルTCG 公式ポータルサイト v5</title>
+    <title>オリジナルTCG 公式ポータルサイト v5.1</title>
     <style>
         :root {
             --primary-color: #0056b3;
@@ -11,6 +11,7 @@
             --text-color: #333;
             --bg-color: #edf2f7;
             --danger-color: #e53e3e;
+            --battle-color: #10b981;
         }
         body {
             font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
@@ -36,13 +37,16 @@
             padding: 15px 20px;
         }
         .logo { font-size: 24px; font-weight: bold; letter-spacing: 1px; cursor: pointer; }
-        nav { display: flex; gap: 5px; }
+        nav { display: flex; gap: 5px; align-items: center; }
         .nav-btn {
             background: none; border: none; color: #a0aec0; font-size: 16px;
-            font-weight: bold; padding: 10px 15px; border-radius: 6px; cursor: pointer; transition: 0.2s;
+            font-weight: bold; padding: 10px 15px; border-radius: 6px; cursor: pointer;
+            transition: 0.2s; text-decoration: none; display: inline-block;
         }
         .nav-btn:hover { background-color: #2d3748; color: white; }
         .nav-btn.active { background-color: var(--primary-color); color: white; }
+        .nav-btn.battle-link { background-color: var(--battle-color); color: white; margin-left: 6px; }
+        .nav-btn.battle-link:hover { background-color: #059669; }
         
         main { max-width: 1200px; margin: 30px auto; padding: 0 20px; min-height: 80vh; }
         .page-section {
@@ -86,7 +90,7 @@
         .text-green { color: #5cb85c; font-weight: bold; } .text-purple { color: #8e44ad; font-weight: bold; }
         .text-orange { color: #f39c12; font-weight: bold; } .text-yellow { color: #f0ad4e; font-weight: bold; }
 
-        /* デッキビルダー専用のスタイル（v5新規） */
+        /* デッキビルダー専用のスタイル */
         .deck-builder-layout { display: flex; gap: 20px; align-items: flex-start; }
         .deck-left-pane { flex: 2; }
         .deck-right-pane { flex: 1; background: #f8f9fa; border: 2px solid #e2e8f0; border-radius: 8px; padding: 15px; position: sticky; top: 80px; max-height: 80vh; overflow-y: auto; }
@@ -102,6 +106,12 @@
         .deck-list-item::after { content: '削除 ×'; font-size: 11px; opacity: 0; transition: 0.2s; }
         .deck-list-item:hover::after { opacity: 1; }
         .card-count-badge { background: #4a5568; color: white; padding: 2px 8px; border-radius: 12px; font-size: 12px; }
+        .btn-battle-go {
+            display: block; text-align: center; background-color: var(--battle-color); color: white;
+            text-decoration: none; padding: 11px 15px; border-radius: 6px; font-weight: bold;
+            font-size: 15px; margin-top: 14px; transition: 0.2s;
+        }
+        .btn-battle-go:hover { background-color: #059669; }
         .btn-clear { background-color: #718096; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer; width: 100%; font-weight: bold; margin-top: 10px; }
         .btn-clear:hover { background-color: var(--danger-color); }
         
@@ -138,6 +148,7 @@
                 <button class="nav-btn" onclick="switchTab('deck')" id="tab-deck">デッキ構築</button>
                 <button class="nav-btn" onclick="switchTab('faq')" id="tab-faq">FAQ・裁定</button>
                 <button class="nav-btn" onclick="switchTab('contact')" id="tab-contact">お問い合わせ</button>
+                <a href="battle.html" class="nav-btn battle-link">⚔️ オンライン対戦</a>
             </nav>
         </div>
     </header>
@@ -145,10 +156,13 @@
     <main>
         <section id="page-home" class="page-section active">
             <h1>Welcome to TCG Portal</h1>
-            <p>細江ゼミオリジナルTCGの公式ポータルサイトです。<br>上のメニューからルールブックの確認、カードの検索、デッキの構築が行えます。</p>
+            <p>ここはオリジナルTCGの公式ポータルサイトです。<br>上のメニューからルールブックの確認、カードの検索、デッキの構築、ブラウザ対戦が行えます。</p>
+            <div style="margin-top: 24px;">
+                <a href="battle.html" class="primary-link-btn" style="background-color: #10b981;">⚔️ オンライン対戦・1人回しへ</a>
+            </div>
         </section>
 
-        <!-- ★ ご記入いただいた完璧なルールの文章です！ ★ -->
+        <!-- ルールブック画面 -->
         <section id="page-rules" class="page-section">
             <h1>遊び方・基本ルール</h1>
             
@@ -198,10 +212,10 @@
             </div>
         </section>
 
-        <!-- ★ 新規：デッキビルダー画面（2分割レイアウト） ★ -->
+        <!-- デッキビルダー画面（対戦への導線組み込み済み） -->
         <section id="page-deck" class="page-section">
             <h1>デッキビルダー</h1>
-            <p>左のリストからカードをクリックしてデッキに追加します。（※ブラウザを閉じても内容は保存されます）</p>
+            <p>左のリストからカードをクリックしてデッキに追加します。（※ブラウザを閉じても内容は保存され、そのままオンライン対戦へ持ち込めます）</p>
             
             <div class="deck-builder-layout">
                 <!-- 左側：カードプール -->
@@ -225,6 +239,7 @@
                     <ul id="deck-list-display" class="deck-list">
                         <!-- ここにデッキのカードが並びます -->
                     </ul>
+                    <a href="battle.html" class="btn-battle-go">⚔️ このデッキで対戦へ</a>
                     <button class="btn-clear" onclick="clearDeck()">🗑️ デッキをすべて空にする</button>
                 </div>
             </div>
@@ -246,13 +261,10 @@
     </main>
 
     <script>
-        // 設定していただいたURL（キャッシュ対策付き）
         const FAQ_TSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSrrCPPFRXOTL8Ji2ZiTd5Nc9ytNOD2Mdg7zCiH_cZjiFEZsY0vPUeGdEKi1FTjDUwsTPNZ5Q_O-qj_/pub?gid=0&single=true&output=tsv'; 
         const CARDS_TSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSrrCPPFRXOTL8Ji2ZiTd5Nc9ytNOD2Mdg7zCiH_cZjiFEZsY0vPUeGdEKi1FTjDUwsTPNZ5Q_O-qj_/pub?gid=646055905&single=true&output=tsv';
         
         let allCardsData = [];
-        
-        // ★デッキデータの保存用変数（ローカルストレージから読み込み）
         let myDeck = JSON.parse(localStorage.getItem('myTcgDeck')) || [];
 
         function switchTab(tabId) {
@@ -265,7 +277,6 @@
             if(tabId === 'faq' && !window.faqLoaded) loadFAQData();
             if(tabId === 'cards' && !window.cardsLoaded) loadCardsData();
             
-            // デッキタブを開いた時にデータがなければ読み込む
             if(tabId === 'deck') {
                 if(!window.cardsLoaded) loadCardsData();
                 renderDeckList();
@@ -305,9 +316,9 @@
                     }
                 }
                 window.cardsLoaded = true;
-                // 通常カード画面とデッキビルダー画面の両方を描画
                 renderCards(allCardsData, 'cards-container');
                 renderCards(allCardsData, 'deck-cards-container', true);
+                renderDeckList();
             } catch (error) {
                 console.error('カード読み込みエラー:', error);
                 document.getElementById('cards-container').innerHTML = '<p style="color:red; text-align:center;">読み込み失敗</p>';
@@ -319,7 +330,6 @@
             let keywordId = targetContainerId === 'cards-container' ? 'searchKeyword' : 'deckSearchKeyword';
             const keyword = document.getElementById(keywordId).value.toLowerCase();
             
-            // 色フィルターは通常カードリスト画面のみ存在
             let colorFilter = "";
             if (document.getElementById('searchColor') && targetContainerId === 'cards-container') {
                 colorFilter = document.getElementById('searchColor').value;
@@ -332,12 +342,10 @@
                 return matchKeyword && matchColor;
             });
             
-            // デッキビルダー用の描画かどうかを判定して渡す
             const isDeckBuilder = targetContainerId === 'deck-cards-container';
             renderCards(filteredCards, targetContainerId, isDeckBuilder);
         }
 
-        // isDeckBuilderがtrueの時は、クリック時に「デッキに追加」する機能を付与
         function renderCards(cardsArray, containerId, isDeckBuilder = false) {
             const container = document.getElementById(containerId);
             if(!container) return;
@@ -361,8 +369,8 @@
                     statsHtml += `</div>`;
                 }
                 
-                // デッキビルダー用のクリックイベントを追加
-                const clickAction = isDeckBuilder ? `onclick="addToDeck('${card.name}')" title="クリックでデッキに追加"` : "";
+                const safeName = card.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                const clickAction = isDeckBuilder ? `onclick="addToDeck('${safeName}')" title="クリックでデッキに追加"` : "";
                 
                 const cardHtml = `
                     <div class="card-item ${attrClass}" ${clickAction}>
@@ -382,28 +390,23 @@
             });
         }
 
-        // ★★★ デッキ構築のロジック ★★★
-
+        // デッキ構築のロジック
         function addToDeck(cardName) {
-            // ルール1：デッキは40枚まで
             if (myDeck.length >= 40) {
                 alert("デッキは最大40枚までです！");
                 return;
             }
-            // ルール2：同名カードは3枚まで
             const count = myDeck.filter(name => name === cardName).length;
             if (count >= 3) {
                 alert(`「${cardName}」はすでに3枚入っています！`);
                 return;
             }
-            // デッキに追加して保存＆再描画
             myDeck.push(cardName);
             saveDeck();
             renderDeckList();
         }
 
         function removeFromDeck(cardName) {
-            // その名前のカードが配列のどこにあるか探し、1枚だけ消す
             const index = myDeck.indexOf(cardName);
             if (index !== -1) {
                 myDeck.splice(index, 1);
@@ -421,7 +424,6 @@
         }
 
         function saveDeck() {
-            // ブラウザにデッキの中身を保存
             localStorage.setItem('myTcgDeck', JSON.stringify(myDeck));
         }
 
@@ -430,28 +432,20 @@
             const countDisplay = document.getElementById('deck-count-display');
             listDisplay.innerHTML = '';
             
-            // 枚数表示の更新
             countDisplay.innerText = `${myDeck.length} / 40`;
-            if (myDeck.length === 40) {
-                countDisplay.style.color = 'var(--primary-color)';
-            } else {
-                countDisplay.style.color = '#718096'; // 40枚未満はグレー
-            }
+            countDisplay.style.color = (myDeck.length === 40) ? 'var(--primary-color)' : '#718096';
 
             if(myDeck.length === 0) {
                 listDisplay.innerHTML = '<li style="text-align:center; padding: 20px; color: #a0aec0;">カードがありません</li>';
                 return;
             }
 
-            // カード名ごとに枚数を集計する
             const deckCounts = {};
             myDeck.forEach(name => {
                 deckCounts[name] = (deckCounts[name] || 0) + 1;
             });
 
-            // 集計結果を右側のリストに表示する
             for (const [cardName, count] of Object.entries(deckCounts)) {
-                // そのカードの属性色を取得する（枠線の色付け用・省略可）
                 const cardData = allCardsData.find(c => c.name === cardName);
                 let colorBorder = '#e2e8f0';
                 if(cardData) {
@@ -459,6 +453,7 @@
                     if(cardData.color.includes('青')) colorBorder = '#4444ff';
                     if(cardData.color.includes('緑')) colorBorder = '#44aa44';
                     if(cardData.color.includes('黄')) colorBorder = '#ffcc00';
+                    if(cardData.color.includes('橙')) colorBorder = '#ff8800';
                     if(cardData.color.includes('紫')) colorBorder = '#aa44cc';
                 }
 
@@ -466,13 +461,12 @@
                 li.className = 'deck-list-item';
                 li.style.borderLeft = `4px solid ${colorBorder}`;
                 li.innerHTML = `<span>${cardName}</span> <span class="card-count-badge">${count}枚</span>`;
-                // クリックで1枚削除
                 li.onclick = () => removeFromDeck(cardName);
                 listDisplay.appendChild(li);
             }
         }
 
-        // ★★★ FAQのロジック ★★★
+        // FAQのロジック
         async function loadFAQData() {
             const container = document.getElementById('faq-container');
             try {
