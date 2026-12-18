@@ -1,0 +1,212 @@
+/* ==========================================
+   ポータルサイト用スタイル（index.html）
+   ========================================== */
+:root {
+    --primary-color: #0056b3;
+    --secondary-color: #f8f9fa;
+    --text-color: #333;
+    --bg-color: #edf2f7;
+    --danger-color: #e53e3e;
+    --battle-color: #10b981;
+}
+body {
+    font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-color);
+    color: var(--text-color);
+}
+header {
+    background-color: #1a202c;
+    color: white;
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+}
+.header-container {
+    max-width: 1200px;
+    margin: 0 auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 15px 20px;
+}
+.logo { font-size: 24px; font-weight: bold; letter-spacing: 1px; cursor: pointer; }
+nav { display: flex; gap: 5px; align-items: center; }
+.nav-btn {
+    background: none; border: none; color: #a0aec0; font-size: 16px;
+    font-weight: bold; padding: 10px 15px; border-radius: 6px; cursor: pointer;
+    transition: 0.2s; text-decoration: none; display: inline-block;
+}
+.nav-btn:hover { background-color: #2d3748; color: white; }
+.nav-btn.active { background-color: var(--primary-color); color: white; }
+.nav-btn.battle-link { background-color: var(--battle-color); color: white; margin-left: 6px; }
+.nav-btn.battle-link:hover { background-color: #059669; }
+
+main { max-width: 1200px; margin: 30px auto; padding: 0 20px; min-height: 80vh; }
+.page-section {
+    display: none; background: white; padding: 40px; border-radius: 12px;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.05); animation: fadeIn 0.3s ease-in-out;
+}
+.page-section.active { display: block; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+h1 { border-bottom: 3px solid var(--primary-color); padding-bottom: 10px; margin-top: 0; }
+h2 { color: var(--primary-color); border-left: 5px solid var(--primary-color); padding-left: 15px; margin-top: 40px; }
+
+/* 検索バー */
+.search-container { background-color: #f8f9fa; padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #e2e8f0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.search-container input, .search-container select { padding: 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 15px; }
+.search-container input { flex: 1; min-width: 180px; }
+.search-btn { background-color: var(--primary-color); color: white; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 15px; }
+.search-btn:hover { background-color: #004494; }
+
+/* カードリスト */
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; }
+.card-item { background: white; border: 2px solid #e2e8f0; border-radius: 8px; padding: 15px; transition: 0.2s; position: relative; }
+.card-item:hover { transform: translateY(-4px); box-shadow: 0 10px 15px rgba(0,0,0,0.1); border-color: #cbd5e0; }
+.card-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #eee; padding-bottom: 10px; margin-bottom: 10px; }
+.card-name-area { flex: 1; }
+.card-ruby { font-size: 11px; color: #718096; margin-bottom: -2px; }
+.card-name { font-size: 20px; font-weight: bold; color: #1a202c; margin: 0; }
+.card-cost { font-size: 24px; font-weight: bold; background-color: #edf2f7; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 50%; border: 2px solid #cbd5e0; }
+.card-type { font-size: 14px; font-weight: bold; color: #4a5568; background-color: #e2e8f0; padding: 4px 8px; border-radius: 4px; display: inline-block; margin-bottom: 10px; }
+.card-effect { font-size: 14px; line-height: 1.6; color: #2d3748; background-color: #f7fafc; padding: 10px; border-radius: 6px; min-height: 60px; white-space: pre-wrap; }
+.card-stats { display: flex; justify-content: flex-end; gap: 15px; margin-top: 15px; font-weight: bold; font-size: 16px; }
+.card-power { color: #d63384; } .card-damage { color: #0d6efd; }
+
+.attr-red .card-cost { background-color: #ffeaea; border-color: #ff4444; color: #ff4444; }
+.attr-blue .card-cost { background-color: #eaebff; border-color: #4444ff; color: #4444ff; }
+.attr-green .card-cost { background-color: #eaffea; border-color: #44aa44; color: #44aa44; }
+.attr-yellow .card-cost { background-color: #fffcea; border-color: #ffcc00; color: #d4a700; }
+.attr-orange .card-cost { background-color: #fff3ea; border-color: #ff8800; color: #ff8800; }
+.attr-purple .card-cost { background-color: #f5eaff; border-color: #aa44cc; color: #aa44cc; }
+
+.text-red { color: #d9534f; font-weight: bold; } .text-blue { color: #0275d8; font-weight: bold; }
+.text-green { color: #5cb85c; font-weight: bold; } .text-purple { color: #8e44ad; font-weight: bold; }
+.text-orange { color: #f39c12; font-weight: bold; } .text-yellow { color: #f0ad4e; font-weight: bold; }
+
+/* デッキビルダー（複数スロット＋デッキコード対応） */
+.deck-builder-layout { display: flex; gap: 20px; align-items: flex-start; }
+.deck-left-pane { flex: 2; min-width: 0; }
+.deck-right-pane {
+    flex: 1;
+    min-width: 280px;
+    background: #f8f9fa;
+    border: 2px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 15px;
+    position: sticky;
+    top: 80px;
+    max-height: 82vh;
+    overflow-y: auto;
+}
+.deck-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.deck-card-grid .card-item { cursor: pointer; border-width: 3px; border-color: transparent; box-shadow: 0 2px 5px rgba(0,0,0,0.08); }
+.deck-card-grid .card-item:hover { border-color: var(--primary-color); }
+
+.deck-slot-panel {
+    background: white;
+    border: 1px solid #cbd5e0;
+    border-radius: 8px;
+    padding: 10px;
+    margin-bottom: 12px;
+}
+.deck-slot-panel label { display: block; font-size: 12px; font-weight: bold; color: #4a5568; margin-bottom: 5px; }
+.deck-slot-panel select {
+    width: 100%; padding: 8px; border: 1px solid #cbd5e0; border-radius: 4px;
+    font-size: 14px; font-weight: bold; margin-bottom: 8px; box-sizing: border-box;
+}
+.deck-slot-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.slot-btn {
+    padding: 6px 4px; border: 1px solid #cbd5e0; border-radius: 4px; background: #edf2f7;
+    color: #2d3748; font-size: 12px; font-weight: bold; cursor: pointer; transition: 0.15s;
+}
+.slot-btn:hover { background: #e2e8f0; }
+.slot-btn.danger:hover { background: #fed7d7; color: #c53030; border-color: #feb2b2; }
+
+.deck-status-box { text-align: center; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 2px dashed #cbd5e0; }
+.deck-count { font-size: 30px; font-weight: bold; color: var(--primary-color); margin: 4px 0; }
+.deck-rule-badge { font-size: 12px; color: #718096; display: inline-block; padding: 2px 8px; border-radius: 999px; }
+.deck-rule-badge.ok { background: #d1fae5; color: #065f46; font-weight: bold; }
+.deck-rule-badge.simple { background: #dbeafe; color: #1e40af; font-weight: bold; }
+
+.deck-list { list-style: none; padding: 0; margin: 0; }
+.deck-list-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    padding: 7px 10px; border-bottom: 1px solid #e2e8f0; background: white;
+    cursor: pointer; font-weight: bold; font-size: 13px;
+}
+.deck-list-item:hover { background-color: #fee2e2; color: var(--danger-color); }
+.deck-item-name { display: flex; align-items: center; gap: 6px; min-width: 0; word-break: break-all; }
+.deck-cost-mini {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 20px; height: 20px; border-radius: 50%; background: #edf2f7;
+    color: #2d3748; font-size: 11px; flex-shrink: 0;
+}
+.card-count-badge { background: #4a5568; color: white; padding: 2px 8px; border-radius: 12px; font-size: 11px; flex-shrink: 0; }
+
+.deck-code-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 12px; }
+.btn-code {
+    padding: 8px 6px; border: 1px solid #cbd5e0; border-radius: 6px; background: white;
+    color: #2d3748; font-size: 12px; font-weight: bold; cursor: pointer; transition: 0.15s;
+}
+.btn-code:hover { background: #edf2f7; border-color: var(--primary-color); color: var(--primary-color); }
+
+.btn-battle-go {
+    display: block; text-align: center; background-color: var(--battle-color); color: white;
+    text-decoration: none; padding: 11px 15px; border-radius: 6px; font-weight: bold;
+    font-size: 15px; margin-top: 10px; transition: 0.2s;
+}
+.btn-battle-go:hover { background-color: #059669; }
+.btn-clear {
+    background-color: #718096; color: white; border: none; padding: 8px 15px;
+    border-radius: 4px; cursor: pointer; width: 100%; font-weight: bold; margin-top: 8px;
+}
+.btn-clear:hover { background-color: var(--danger-color); }
+
+/* デッキコード用モーダル */
+.portal-modal-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+    z-index: 2000; align-items: center; justify-content: center; padding: 16px;
+}
+.portal-modal-backdrop.open { display: flex; }
+.portal-modal-card {
+    background: white; border-radius: 12px; padding: 24px; max-width: 500px; width: 100%;
+    box-shadow: 0 15px 30px rgba(0,0,0,0.2);
+}
+.portal-modal-card h3 { margin: 0 0 8px 0; color: #1a202c; }
+.portal-modal-card textarea {
+    width: 100%; height: 110px; padding: 10px; border: 1px solid #cbd5e0; border-radius: 6px;
+    font-family: monospace; font-size: 13px; box-sizing: border-box; resize: vertical;
+}
+.portal-modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.btn-secondary {
+    background: #e2e8f0; color: #2d3748; border: none; padding: 9px 16px;
+    border-radius: 6px; font-weight: bold; cursor: pointer;
+}
+
+/* FAQ・ボタン */
+details { background-color: #f8f9fa; border: 1px solid #e2e8f0; border-radius: 6px; margin-bottom: 15px; padding: 10px 20px; }
+summary { font-weight: bold; cursor: pointer; font-size: 18px; padding: 10px 0; outline: none; }
+details p { margin-top: 10px; padding-top: 15px; border-top: 1px dashed #cbd5e0; color: #4a5568; white-space: pre-wrap; }
+
+.primary-link-btn {
+    display: inline-block; background-color: var(--primary-color); color: white;
+    text-decoration: none; padding: 15px 30px; border-radius: 8px; font-weight: bold;
+    font-size: 18px; margin-top: 20px; transition: 0.2s;
+}
+.primary-link-btn:hover { background-color: #004494; }
+.loading-text { text-align: center; color: #718096; font-weight: bold; padding: 20px; grid-column: 1 / -1; }
+
+@media (max-width: 900px) {
+    .deck-builder-layout { flex-direction: column; }
+    .deck-right-pane { position: static; width: 100%; box-sizing: border-box; max-height: none; }
+}
+@media (max-width: 768px) {
+    .header-container { flex-direction: column; gap: 15px; }
+    nav { width: 100%; overflow-x: auto; white-space: nowrap; padding-bottom: 5px; }
+    .page-section { padding: 20px; }
+    .search-container input, .search-container select, .search-btn { width: 100%; box-sizing: border-box; }
+}

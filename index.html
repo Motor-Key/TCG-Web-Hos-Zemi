@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>オリジナルTCG 公式ポータルサイト v6</title>
+    <link rel="stylesheet" href="css/portal.css?v=6.0">
+</head>
+<body>
+
+    <header>
+        <div class="header-container">
+            <div class="logo" onclick="switchTab('home')">TCG Portal</div>
+            <nav>
+                <button class="nav-btn active" onclick="switchTab('home')" id="tab-home">ホーム</button>
+                <button class="nav-btn" onclick="switchTab('rules')" id="tab-rules">ルール</button>
+                <button class="nav-btn" onclick="switchTab('cards')" id="tab-cards">カードリスト</button>
+                <button class="nav-btn" onclick="switchTab('deck')" id="tab-deck">デッキ構築</button>
+                <button class="nav-btn" onclick="switchTab('faq')" id="tab-faq">FAQ・裁定</button>
+                <button class="nav-btn" onclick="switchTab('contact')" id="tab-contact">お問い合わせ</button>
+                <a href="battle.html" class="nav-btn battle-link">⚔️ オンライン対戦</a>
+            </nav>
+        </div>
+    </header>
+
+    <main>
+        <section id="page-home" class="page-section active">
+            <h1>Welcome to TCG Portal</h1>
+            <p>ここはオリジナルTCGの公式ポータルサイトです。<br>上のメニューからルールブックの確認、カードの検索、デッキの構築、ブラウザ対戦が行えます。</p>
+            <div style="margin-top: 24px;">
+                <a href="battle.html" class="primary-link-btn" style="background-color: #10b981;">⚔️ オンライン対戦・1人回しへ</a>
+            </div>
+        </section>
+
+        <!-- ルールブック画面 -->
+        <section id="page-rules" class="page-section">
+            <h1>遊び方・基本ルール</h1>
+
+            <h2>1. 勝利条件</h2>
+            <p>以下のいずれかの条件を満たした時、あなたはゲームに勝利します。</p>
+            <ul>
+                <li><strong>ライフの枯渇：</strong> 相手のライフが「0」になる。</li>
+                <li><strong>デッキアウト：</strong> 相手のデッキを「0枚」にする。</li>
+            </ul>
+
+            <h2>2．ゲーム開始準備</h2>
+            <p>デッキは全部で40枚です。多くても少なくてもいけません。</p>
+            <ul>
+                <li>同名カードはデッキに3枚まで入れることができます。</li>
+            </ul>
+            <p>お互いにライフ20を持ち、デッキから5枚を引いて手札にします。</p>
+
+            <h2>3. ターンの流れ（基本）</h2>
+            <p>各プレイヤーは、自分のターンに以下の順番でステップを進行します。</p>
+            <ul>
+                <li><strong>① スタートステップ：</strong> デッキからカードを1枚引き、自分の手番を迎えます。</li>
+                <li><strong>② メインステップ：</strong> コストを支払い、カード（サモンカード、スペルカード）のプレイを行います。攻撃もこのステップ内で行います。</li>
+                <li><strong>③ エンドステップ：</strong> ターンを終了し、相手に手番を渡します。</li>
+            </ul>
+
+            <h2 style="margin-top: 60px; border-left: none; text-align: center; color: #1a202c;">詳細なルール・裁定を知りたい方へ</h2>
+            <p style="text-align: center;">より厳密なテキストの裁定や詳細なルールについては、<br>以下の「総合ゲームルール」をご確認ください。</p>
+
+            <div style="text-align: center; padding: 20px;">
+                <a href="#" class="primary-link-btn" target="_blank" style="background-color: #2d3748;">📖 総合ゲームルール（詳細版）を読む</a>
+            </div>
+        </section>
+
+        <!-- カードリスト画面 -->
+        <section id="page-cards" class="page-section">
+            <h1>カードデータベース</h1>
+            <div class="search-container">
+                <input type="text" id="searchKeyword" placeholder="カード名やテキストで検索..." onkeyup="if(event.key==='Enter') filterCards('cards-container')">
+                <select id="searchColor" onchange="filterCards('cards-container')">
+                    <option value="">すべての色</option>
+                    <option value="赤">赤</option><option value="青">青</option><option value="緑">緑</option>
+                    <option value="黄">黄</option><option value="橙">橙</option><option value="紫">紫</option>
+                </select>
+                <button class="search-btn" onclick="filterCards('cards-container')">検索する</button>
+            </div>
+            <div id="cards-container" class="card-grid">
+                <p class="loading-text">🔄 データベースからカード情報を読み込み中...</p>
+            </div>
+        </section>
+
+        <!-- デッキビルダー画面（複数デッキ保存＋デッキコード対応） -->
+        <section id="page-deck" class="page-section">
+            <h1>デッキビルダー</h1>
+            <p>左のリストからカードをクリックしてデッキに追加します。複数デッキを保存して切り替えたり、デッキコードで共有したりできます。</p>
+
+            <div class="deck-builder-layout">
+                <!-- 左側：カードプール -->
+                <div class="deck-left-pane">
+                    <div class="search-container" style="padding: 12px; margin-bottom: 15px;">
+                        <input type="text" id="deckSearchKeyword" placeholder="カード名や効果で検索..." onkeyup="if(event.key==='Enter') filterCards('deck-cards-container')">
+                        <select id="deckSearchColor" onchange="filterCards('deck-cards-container')">
+                            <option value="">すべての色</option>
+                            <option value="赤">赤</option><option value="青">青</option><option value="緑">緑</option>
+                            <option value="黄">黄</option><option value="橙">橙</option><option value="紫">紫</option>
+                        </select>
+                        <button class="search-btn" onclick="filterCards('deck-cards-container')" style="padding: 8px 15px;">検索</button>
+                    </div>
+                    <div id="deck-cards-container" class="deck-card-grid">
+                        <p class="loading-text">🔄 カード情報を読み込み中...</p>
+                    </div>
+                </div>
+
+                <!-- 右側：複数デッキ管理＆リスト -->
+                <div class="deck-right-pane">
+                    <div class="deck-slot-panel">
+                        <label for="deck-slot-select">📂 保存デッキ切替</label>
+                        <select id="deck-slot-select" onchange="onChangeDeckSlot()"></select>
+                        <div class="deck-slot-actions">
+                            <button class="slot-btn" onclick="createNewDeckSlot()">＋新規</button>
+                            <button class="slot-btn" onclick="renameCurrentDeckSlot()">名前</button>
+                            <button class="slot-btn" onclick="duplicateCurrentDeckSlot()">複製</button>
+                            <button class="slot-btn danger" onclick="deleteCurrentDeckSlot()">削除</button>
+                        </div>
+                    </div>
+
+                    <div class="deck-status-box">
+                        <div id="deck-count-display" class="deck-count">0 / 40</div>
+                        <div id="deck-rule-status" class="deck-rule-badge">通常40枚 / 簡易テスト20枚（同名3枚まで）</div>
+                    </div>
+
+                    <ul id="deck-list-display" class="deck-list"></ul>
+
+                    <div class="deck-code-actions">
+                        <button class="btn-code" onclick="openDeckCodeModal('export')">📋 コード書き出し</button>
+                        <button class="btn-code" onclick="openDeckCodeModal('import')">📥 コードから読込</button>
+                    </div>
+
+                    <a href="battle.html" class="btn-battle-go">⚔️ このデッキで対戦へ</a>
+                    <button class="btn-clear" onclick="clearDeck()">🗑️ このデッキを空にする</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- FAQ画面 -->
+        <section id="page-faq" class="page-section">
+            <h1>FAQ・よくある質問と裁定</h1>
+            <div id="faq-container">
+                <p class="loading-text">🔄 データベースから最新の裁定を読み込み中...</p>
+            </div>
+        </section>
+
+        <!-- お問い合わせ画面 -->
+        <section id="page-contact" class="page-section">
+            <h1>お問い合わせ・ご意見</h1>
+            <div style="text-align: center; padding: 30px;">
+                <a href="https://docs.google.com/forms/d/e/1FAIpQLSctrPMxXdnsAHFTtAs3eyMGinEaJzEzkBEBvSdwJ8VKaNbk1w/viewform?usp=sharing&ouid=115070122108366484813" class="primary-link-btn" target="_blank">✉️ Googleフォームを開く</a>
+            </div>
+        </section>
+    </main>
+
+    <!-- デッキコード入出力モーダル -->
+    <div id="deck-code-modal" class="portal-modal-backdrop" onclick="if(event.target===this) closeDeckCodeModal()">
+        <div class="portal-modal-card">
+            <h3 id="deck-code-modal-title">デッキコード</h3>
+            <p id="deck-code-modal-desc" style="font-size: 13px; color: #4a5568; margin-top: 0;"></p>
+            <textarea id="deck-code-textarea"></textarea>
+            <div class="portal-modal-footer">
+                <button class="btn-secondary" onclick="closeDeckCodeModal()">閉じる</button>
+                <button class="search-btn" id="deck-code-action-btn">実行</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 共通JS＋ポータルJS -->
+    <script src="js/config.js?v=6.0"></script>
+    <script src="js/card-db.js?v=6.0"></script>
+    <script src="js/deck-storage.js?v=6.0"></script>
+    <script src="js/portal.js?v=6.0"></script>
+</body>
+</html>

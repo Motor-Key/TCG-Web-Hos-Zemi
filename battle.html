@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>オリジナルTCG オンライン対戦盤面 v2</title>
+    <!-- PeerJS (非同期読み込みにしてデッキ読込をブロックしない) -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" async></script>
+    <link rel="stylesheet" href="css/battle.css?v=6.0">
+</head>
+<body>
+
+<header>
+    <div class="header-left">
+        <a href="index.html" class="back-link">← ポータルへ戻る</a>
+        <strong>⚔️ オリジナルTCG オンライン対戦</strong>
+    </div>
+    <div id="connection-status" class="status-badge">待機中</div>
+</header>
+
+<!-- ===== ロビー画面 ===== -->
+<section id="lobby-screen">
+    <h1>対戦準備・合言葉マッチング</h1>
+
+    <div class="lobby-box">
+        <h3>1. 使用デッキ選択（複数デッキ対応）</h3>
+        <div id="deck-load-info" style="font-size: 14px; margin-bottom: 10px;">🔄 スプレッドシートと保存デッキを読み込み中...</div>
+
+        <div class="row-flex" style="margin-bottom: 10px;">
+            <select id="lobbyDeckSelect" onchange="onLobbyDeckChange()">
+                <option value="">デッキ読み込み中...</option>
+            </select>
+            <button class="btn-gray btn-sm" onclick="importDeckCodeInLobby()">📥 デッキコードから読込</button>
+        </div>
+
+        <div class="row-flex">
+            <select id="ruleMode">
+                <option value="normal">通常ルール（デッキ40枚 / ライフ20 / 初手5枚）</option>
+                <option value="simple">簡易テストルール（デッキ20枚 / ライフ10 / 初手4枚）</option>
+            </select>
+            <button class="btn-gray btn-sm" onclick="generateSampleDeck()">テスト用仮デッキを自動生成</button>
+        </div>
+    </div>
+
+    <div class="lobby-box">
+        <h3>2. オンライン対戦（合言葉で合流）</h3>
+        <div class="row-flex" style="margin-bottom: 10px;">
+            <input type="text" id="playerName" placeholder="プレイヤー名" value="プレイヤー">
+            <select id="transportMode" style="max-width: 220px;">
+                <option value="peerjs">通信方式: PeerJS (登録不要)</option>
+                <option value="firebase" disabled>Firebase (今後接続予定)</option>
+            </select>
+        </div>
+        <div class="row-flex" style="margin-bottom: 10px;">
+            <input type="text" id="roomPassphrase" placeholder="合言葉を入力（例: ゼミテスト1）">
+        </div>
+        <div class="row-flex">
+            <button class="btn-green" id="btnHost" onclick="startRoom('host')">🏠 ルームを作る（ホスト）</button>
+            <button id="btnJoin" onclick="startRoom('guest')">🚪 ルームに参加（ゲスト）</button>
+        </div>
+        <p id="lobby-msg" style="font-size: 13px; color: #fde68a; margin: 10px 0 0 0;"></p>
+    </div>
+
+    <div class="lobby-box">
+        <h3>3. 1人回し（オフラインテスト）</h3>
+        <p style="font-size: 13px; color: var(--text-sub); margin: 0 0 10px 0;">
+            通信なしで自分のデッキの動き・EN染め・初手確率をテストできます。
+        </p>
+        <button class="btn-gray" onclick="startSoloMode()">🃏 1人回しを開始する</button>
+    </div>
+</section>
+
+<!-- ===== バトル盤面画面 ===== -->
+<section id="battle-screen">
+    <div class="battle-main">
+
+        <!-- 相手盤面 -->
+        <div class="player-area opponent" id="opponent-area">
+            <div class="status-bar">
+                <div>
+                    <strong id="opp-name">対戦相手（未接続）</strong>
+                    <span id="opp-turn-badge" style="font-size: 12px; color: #9ca3af; margin-left: 8px;"></span>
+                </div>
+                <div class="life-box">
+                    <span style="font-size: 12px;">LIFE</span>
+                    <span class="life-num" id="opp-life">20</span>
+                </div>
+                <div class="zone-pills">
+                    <span class="pill" onclick="openGraveyardModal('opp')">墓地: <strong id="opp-grave-count">0</strong></span>
+                    <span class="pill">手札: <strong id="opp-hand-count">0</strong></span>
+                    <span class="pill">山札: <strong id="opp-deck-count">0</strong></span>
+                </div>
+            </div>
+
+            <div class="en-zone">
+                <div class="zone-title"><span>相手のENスロット</span><span id="opp-en-summary">0 / 0</span></div>
+                <div class="en-slots" id="opp-en-slots"></div>
+            </div>
+
+            <div class="field-zone">
+                <div class="zone-title"><span>相手の場（最大7体）</span><span id="opp-field-count">0 / 7</span></div>
+                <div class="field-grid" id="opp-field-grid"></div>
+            </div>
+        </div>
+
+        <!-- 相手からの攻撃・ダメージ通知バー -->
+        <div id="damage-alert" class="damage-alert">
+            <span id="damage-alert-text"></span>
+            <div style="display:flex; gap:6px;">
+                <button class="btn-red btn-sm" id="btnApplyDamage">ダメージを受ける</button>
+                <button class="btn-gray btn-sm" onclick="dismissDamageAlert()">閉じる</button>
+            </div>
+        </div>
+
+        <!-- 自分操作バー -->
+        <div class="action-bar">
+            <button class="btn-green btn-sm" onclick="doStartStep()">▶ スタートステップ一括（回復＋EN＋1＋ドロー）</button>
+            <button class="btn-sm" onclick="drawCard()">🃏 1枚ドロー</button>
+            <button class="btn-warn btn-sm" onclick="declareBurst()">💥 バースト宣言</button>
+            <button class="btn-gray btn-sm" onclick="doEndStep()">⏭ ターン終了</button>
+            <button class="btn-gray btn-sm" onclick="coinToss()">🪙 先攻/後攻決め</button>
+            <button class="btn-gray btn-sm" onclick="resetGame()">🔄 盤面リセット</button>
+        </div>
+
+        <!-- EN染めモード案内 -->
+        <div id="dye-banner" class="dye-banner">
+            <span id="dye-banner-text">🎨 染めたい「無色ENスロット」をクリックしてください</span>
+            <button class="btn-gray btn-sm" onclick="cancelDyeMode()">キャンセル</button>
+        </div>
+
+        <!-- 自分盤面 -->
+        <div class="player-area">
+            <div class="field-zone">
+                <div class="zone-title"><span>自分の場（最大7体・クリックで操作）</span><span id="my-field-count">0 / 7</span></div>
+                <div class="field-grid" id="my-field-grid"></div>
+            </div>
+
+            <div class="en-zone">
+                <div class="zone-title">
+                    <span>自分のENスロット（左から順・クリックでスタンド/レスト切替）</span>
+                    <span>
+                        <span id="my-en-summary">0 / 0</span>
+                        <button class="btn-gray btn-sm" style="margin-left:6px; padding:2px 6px;" onclick="addColorlessEN()">+無色EN</button>
+                        <button class="btn-gray btn-sm" style="padding:2px 6px;" onclick="standAllEN()">EN全回復</button>
+                    </span>
+                </div>
+                <div class="en-slots" id="my-en-slots"></div>
+            </div>
+
+            <div class="status-bar">
+                <div>
+                    <strong id="my-name-label">自分</strong>
+                    <span id="my-turn-info" style="font-size: 12px; color: #93c5fd; margin-left: 8px;">Turn 0</span>
+                </div>
+                <div class="life-box">
+                    <button class="btn-gray btn-sm" onclick="changeLife(-1)">-1</button>
+                    <span class="life-num" id="my-life">20</span>
+                    <button class="btn-gray btn-sm" onclick="changeLife(1)">+1</button>
+                </div>
+                <div class="zone-pills">
+                    <span class="pill" onclick="openGraveyardModal('me')">墓地: <strong id="my-grave-count">0</strong></span>
+                    <span class="pill">手札: <strong id="my-hand-count">0</strong> / 10</span>
+                    <span class="pill" onclick="shuffleDeck()">山札: <strong id="my-deck-count">0</strong> 🔀</span>
+                </div>
+            </div>
+
+            <div class="hand-zone">
+                <div class="zone-title">
+                    <span>自分の手札（クリックでプレイ・EN染め）</span>
+                    <span id="dye-status-text">今ターンのEN染め：未使用</span>
+                </div>
+                <div class="hand-list" id="my-hand-list"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- サイドバー：行動ログ＆チャット -->
+    <aside class="battle-sidebar">
+        <div class="sidebar-header">
+            <span>📜 バトルログ＆チャット</span>
+            <span id="room-label" style="font-size: 11px; color: var(--text-sub);"></span>
+        </div>
+        <div class="log-list" id="log-list"></div>
+        <div class="chat-box">
+            <input type="text" id="chatInput" placeholder="メッセージ・効果宣言..." onkeyup="if(event.key==='Enter') sendChat()">
+            <button class="btn-sm" onclick="sendChat()">送信</button>
+        </div>
+    </aside>
+</section>
+
+<!-- カード操作・詳細モーダル -->
+<div id="modal-backdrop" class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+    <div class="modal-card">
+        <h3 id="modal-title">カード名</h3>
+        <div id="modal-sub" style="font-size: 12px; color: var(--text-sub);"></div>
+        <div id="modal-effect" class="modal-effect"></div>
+        <div id="modal-actions" class="modal-actions"></div>
+    </div>
+</div>
+
+<!-- 共通JS＋対戦JS -->
+<script src="js/config.js?v=6.0"></script>
+<script src="js/card-db.js?v=6.0"></script>
+<script src="js/deck-storage.js?v=6.0"></script>
+<script src="js/battle-net.js?v=6.0"></script>
+<script src="js/battle-core.js?v=6.0"></script>
+</body>
+</html>
