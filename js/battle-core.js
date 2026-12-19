@@ -1,5 +1,5 @@
 // ==========================================
-// 対戦盤面・準備部屋・先攻後攻自動進行・カード拡大プレビュー（battle.html用）
+// 対戦盤面・準備部屋・先攻後攻自動進行・ステップ自動送り・自動EN染め（v6.4）
 // ==========================================
 (function() {
     let activeDeckNames = [];
@@ -10,6 +10,7 @@
     let roomState = {
         ruleMode: 'normal',       // 'normal' | 'simple'
         firstOrderMode: 'random', // 'random' | 'host' | 'guest'
+        stepPauseMode: 'effects', // 'auto' | 'effects' | 'always'
         myReady: false,
         oppConnected: false,
         oppName: '',
@@ -24,14 +25,32 @@
     let oppState = null;
     let matchEnded = false;
 
-    let pendingDyeHandIndex = null;
+    // ターン・ステップ進行状態
+    let isMyTurn = true;
+    let currentStep = 'main';        // 'start' | 'main' | 'end'
+    let stepPauseMode = 'effects';   // 'auto' | 'effects' | 'always'
+    let waitingStartConfirm = false;
+    let waitingEndConfirm = false;
+    let freeControlMode = false;     // true: 非ターンプレイヤー時のロックを解除（効果割り込み用）
+    let oppStepInfo = { step: 'main', waiting: false, turn: 0, note: '' };
+
+    // EN染めアニメーション管理
+    let lastDyedEnIndex = -1;
+    let dyeAnimTimer = null;
+
+    // 通知・UI状態
     let pendingDamageAmount = 0;
     let bannerTimer = null;
+    let toastTimer = null;
 
     // サイドバー＆ログ折りたたみ状態
     let isLogCollapsed = false;
     let isSidebarCollapsed = false;
     let unreadLogCount = 0;
+
+    // 開始時／終了時効果テキストの検出パターン
+    const START_EFFECT_RE = /ターンの?初めに?|ターン開始時|スタートステップ/;
+    const END_EFFECT_RE = /ターンの?終わりに?|ターン終了時|エンドステップ/;
 
     function createInitialState() {
         return {
@@ -223,6 +242,7 @@
 
         const ruleMode = document.getElementById('ruleMode').value;
         const orderMode = document.getElementById('soloOrderMode').value;
+        const soloStepMode = document.getElementById('soloStepMode')?.value || 'effects';
         let isFirst = true;
         if (orderMode === 'random') {
             isFirst = Math.random() < 0.5;
@@ -232,6 +252,7 @@
 
         document.getElementById('opponent-area').style.display = 'none';
         document.getElementById('btnSurrender').style.display = 'none';
+        document.getElementById('btnTurnLock').style.display = 'none';
         document.getElementById('btnBackToRoom').textContent = '🏠 ロビーへ';
         document.getElementById('room-label').textContent = 'SOLO';
         setConnBadge('1人回しモード', 'solo');
@@ -239,6 +260,7 @@
         launchMatch({
             ruleMode: ruleMode,
             myIsFirst: isFirst,
+            stepMode: soloStepMode,
             isSolo: true
         });
     };
@@ -257,6 +279,7 @@
         roomState = {
             ruleMode: document.getElementById('ruleMode').value,
             firstOrderMode: 'random',
+            stepPauseMode: 'effects',
             myReady: false,
             oppConnected: false,
             oppName: '',
@@ -289,6 +312,7 @@
 
         document.getElementById('roomRuleMode').disabled = !isHost;
         document.getElementById('roomOrderMode').disabled = !isHost;
+        document.getElementById('roomStepMode').disabled = !isHost;
         document.getElementById('room-settings-note').textContent = isHost
             ? '（変更すると相手にも自動同期）'
             : '（ホスト側で設定されます）';
@@ -301,6 +325,12 @@
         } else {
             addRoomChat('sys', `合言葉「${pass}」の準備部屋に参加しました！`);
         }
+    }
+
+    function stepModeLabel(mode) {
+        if (mode === 'auto') return '自動送り（ノンストップ）';
+        if (mode === 'always') return '毎回停止';
+        return '効果時のみ停止';
     }
 
     function renderRoomView() {
@@ -333,6 +363,7 @@
 
         document.getElementById('roomRuleMode').value = roomState.ruleMode;
         document.getElementById('roomOrderMode').value = roomState.firstOrderMode;
+        document.getElementById('roomStepMode').value = roomState.stepPauseMode;
 
         const requiredCount = roomState.ruleMode === 'simple'
             ? TCG.CONFIG.RULES.SIMPLE_DECK_CARDS
@@ -383,17 +414,19 @@
         if (TCG.BattleNet.role !== 'host') return;
         roomState.ruleMode = document.getElementById('roomRuleMode').value;
         roomState.firstOrderMode = document.getElementById('roomOrderMode').value;
+        roomState.stepPauseMode = document.getElementById('roomStepMode').value;
         roomState.myReady = false;
         roomState.oppReady = false;
 
         TCG.BattleNet.send({
             type: 'ROOM_SETTINGS',
             ruleMode: roomState.ruleMode,
-            firstOrderMode: roomState.firstOrderMode
+            firstOrderMode: roomState.firstOrderMode,
+            stepPauseMode: roomState.stepPauseMode
         });
         const ruleLabel = roomState.ruleMode === 'simple' ? '簡易テスト(20枚/ライフ10)' : '通常(40枚/ライフ20)';
         const orderLabel = roomState.firstOrderMode === 'random' ? '自動ランダム' : (roomState.firstOrderMode === 'host' ? 'ホスト先攻' : 'ゲスト先攻');
-        addRoomChat('sys', `ルールを変更しました：${ruleLabel} ／ 先攻決定: ${orderLabel}`);
+        addRoomChat('sys', `ルール変更：${ruleLabel} ／ 先攻: ${orderLabel} ／ ステップ: ${stepModeLabel(roomState.stepPauseMode)}`);
         renderRoomView();
     };
 
@@ -409,6 +442,7 @@
         if (TCG.BattleNet.role === 'host') {
             payload.ruleMode = roomState.ruleMode;
             payload.firstOrderMode = roomState.firstOrderMode;
+            payload.stepPauseMode = roomState.stepPauseMode;
         }
         TCG.BattleNet.send(payload);
     }
@@ -441,6 +475,7 @@
             type: 'START_MATCH',
             ruleMode: roomState.ruleMode,
             firstOrderMode: roomState.firstOrderMode,
+            stepPauseMode: roomState.stepPauseMode,
             hostIsFirst: hostIsFirst
         };
 
@@ -451,6 +486,7 @@
             launchMatch({
                 ruleMode: payload.ruleMode,
                 myIsFirst: hostIsFirst,
+                stepMode: payload.stepPauseMode,
                 isSolo: false
             });
         }, 350);
@@ -496,11 +532,19 @@
     };
 
     // ===== 試合開始・開幕シーケンス =====
-    function launchMatch({ ruleMode, myIsFirst, isSolo }) {
+    function launchMatch({ ruleMode, myIsFirst, stepMode, isSolo }) {
         matchEnded = false;
         roomState.matchLaunching = false;
         roomState.myReady = false;
         roomState.oppReady = false;
+
+        stepPauseMode = stepMode || 'effects';
+        roomState.stepPauseMode = stepPauseMode;
+        waitingStartConfirm = false;
+        waitingEndConfirm = false;
+        freeControlMode = false;
+        lastDyedEnIndex = -1;
+
         closeResultModal();
         dismissDamageAlert();
         resetCardPreview();
@@ -511,6 +555,7 @@
         if (!isSolo) {
             document.getElementById('opponent-area').style.display = 'flex';
             document.getElementById('btnSurrender').style.display = 'inline-block';
+            document.getElementById('btnTurnLock').style.display = 'inline-block';
             document.getElementById('btnBackToRoom').textContent = '🏠 準備部屋へ';
             document.getElementById('room-label').textContent = `合言葉: ${TCG.BattleNet.roomName}`;
         }
@@ -528,18 +573,27 @@
             myState.hand.push(myState.deck.pop());
         }
 
+        isMyTurn = isSolo ? true : myIsFirst;
+        currentStep = 'main';
+        oppStepInfo = { step: 'main', waiting: false, turn: myIsFirst ? 0 : 1, note: '' };
+
         switchScreen('battle');
-        window.cancelDyeMode();
 
         const ruleLabel = (ruleMode === 'simple') ? '簡易テストルール' : '通常ルール';
-        addLog('sys', `⚔️ 対戦開始！（${ruleLabel} ／ あなたは【${myIsFirst ? '先攻' : '後攻'}】です）`);
+        addLog('sys', `⚔️ 対戦開始！（${ruleLabel} ／ ステップ確認: ${stepModeLabel(stepPauseMode)} ／ あなたは【${myIsFirst ? '先攻' : '後攻'}】）`);
         addLog('me', `初期セットアップ完了（ライフ${cfg.life} / 初手${myState.hand.length}枚 / 山札${myState.deck.length}枚）`);
 
-        if (myIsFirst) {
+        if (isSolo || myIsFirst) {
             myState.turn = 1;
             myState.dyedThisTurn = false;
             myState.en.push({ color: '無色', rested: false, sourceCard: '' });
-            addLog('sys', '▶ 【先攻 Turn 1】スタートステップ自動実行：無色EN+1（先攻1ターン目のためドローなし）→ メインステップ開始！');
+            if (myIsFirst) {
+                addLog('sys', '▶ 【先攻 Turn 1】スタートステップ自動実行：無色EN+1（先攻1ターン目のためドローなし）→ メインステップ開始！');
+            } else {
+                const res = drawCardInternal();
+                const dText = res === 'overflow' ? '（手札上限10枚のため墓地送り）' : '＋1ドロー';
+                addLog('sys', `▶ 【後攻 Turn 1】スタートステップ自動実行：無色EN+1${dText} → メインステップ開始！`);
+            }
         } else {
             addLog('sys', '⏳ 【後攻】先攻プレイヤーの Turn 1 終了を待っています...');
         }
@@ -560,13 +614,345 @@
             : '🪙 あなたは【後攻】です！';
         document.getElementById('match-banner-detail').textContent = myIsFirst
             ? '初手ドロー ＆ 先攻1ターン目の無色ENチャージを自動完了しました。メインステップから開始します。'
-            : '初手ドローを自動完了しました。先攻プレイヤーのターンから始まります。';
+            : (TCG.BattleNet.mode === 'solo'
+                ? '1人回しのため後攻Turn 1のENチャージ＆ドローを完了しました。メインステップから開始します。'
+                : '初手ドローを自動完了しました。先攻プレイヤーのターンから始まります。');
 
         overlay.classList.add('open');
         if (bannerTimer) clearTimeout(bannerTimer);
         bannerTimer = setTimeout(() => {
             overlay.classList.remove('open');
         }, 2000);
+    }
+
+    function showTurnToast(isMine, turnNum) {
+        const el = document.getElementById('turn-toast');
+        if (!el) return;
+        document.getElementById('turn-toast-main').textContent = isMine ? 'YOUR TURN' : 'OPPONENT TURN';
+        document.getElementById('turn-toast-sub').textContent = isMine ? `Turn ${turnNum}` : `相手の手番`;
+        el.className = 'turn-toast' + (isMine ? '' : ' opp');
+        // アニメーション再トリガー
+        void el.offsetWidth;
+        el.classList.add('open');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+            el.classList.remove('open');
+        }, 1400);
+    }
+
+    // ===== ステップ確認＆エンド→スタート自動送り =====
+    function findTimingCardsOnFields(regex) {
+        const hits = [];
+        myState.field.forEach(u => {
+            if (u.effect && regex.test(u.effect)) {
+                const label = `${u.name}(自分)`;
+                if (!hits.includes(label)) hits.push(label);
+            }
+        });
+        if (oppState && Array.isArray(oppState.field)) {
+            oppState.field.forEach(u => {
+                if (u.effect && regex.test(u.effect)) {
+                    const label = `${u.name}(相手)`;
+                    if (!hits.includes(label)) hits.push(label);
+                }
+            });
+        }
+        return hits;
+    }
+
+    function shouldPauseForStep(regex) {
+        if (stepPauseMode === 'always') return { pause: true, hits: findTimingCardsOnFields(regex) };
+        if (stepPauseMode === 'effects') {
+            const hits = findTimingCardsOnFields(regex);
+            return { pause: hits.length > 0, hits };
+        }
+        return { pause: false, hits: [] };
+    }
+
+    window.onBattleStepModeChange = function() {
+        const sel = document.getElementById('battleStepMode');
+        if (!sel) return;
+        stepPauseMode = sel.value;
+        roomState.stepPauseMode = stepPauseMode;
+        const msg = `ステップ確認モードを「${stepModeLabel(stepPauseMode)}」に変更しました。`;
+        addLog('sys', msg);
+        if (TCG.BattleNet.isConnected()) {
+            TCG.BattleNet.send({ type: 'STEP_MODE_CHANGE', stepPauseMode: stepPauseMode, by: myState.name });
+        }
+    };
+
+    window.toggleFreeControl = function() {
+        freeControlMode = !freeControlMode;
+        renderStepUI();
+        if (freeControlMode) {
+            addLog('sys', '🔓 自由操作モードON：相手ターン中でもカードプレイ・攻撃等の制限を解除しました。');
+        } else {
+            addLog('sys', '🔒 ターン制限モードON：相手ターン中の誤操作ロックを有効にしました。');
+        }
+    };
+
+    function canActMain() {
+        return TCG.BattleNet.mode === 'solo' || isMyTurn || freeControlMode;
+    }
+
+    // 自分のスタートステップ開始（①スタンド＆リフレッシュ → ②開始時効果確認 → ③チャージ＆④ドロー → ⑤メイン）
+    function beginMyStartStep() {
+        if (matchEnded) return;
+        isMyTurn = true;
+        myState.turn += 1;
+        myState.dyedThisTurn = false;
+        currentStep = 'start';
+        waitingEndConfirm = false;
+
+        // ① スタンド＆リフレッシュ
+        myState.field.forEach(s => {
+            s.rested = false;
+            s.summonedThisTurn = false;
+        });
+        myState.en.forEach(e => { e.rested = false; });
+
+        showTurnToast(true, myState.turn);
+
+        // ② 開始時処理の確認判定
+        const check = shouldPauseForStep(START_EFFECT_RE);
+        if (check.pause) {
+            waitingStartConfirm = true;
+            const note = check.hits.length > 0 ? `該当候補: ${check.hits.join(' / ')}` : '「ターンの初めに」能力があれば解決してください';
+            addLog('sys', `▶ Turn ${myState.turn} スタートステップ①完了：全スタンド・EN全回復（⏸ ②開始時処理の確認待ち：${note}）`);
+            TCG.BattleNet.send({
+                type: 'STEP_UPDATE',
+                step: 'start',
+                waiting: true,
+                turn: myState.turn,
+                note: note
+            });
+            renderAll();
+            syncStateToOpponent();
+        } else {
+            completeStartStepChargeAndDraw(true);
+        }
+    }
+
+    // ③ ENチャージ（右端）＆ ④ ドロー（先攻1T目はスキップ）＆ ⑤ メインステップ移行
+    function completeStartStepChargeAndDraw(fromAuto = false) {
+        if (matchEnded) return;
+        waitingStartConfirm = false;
+        myState.en.push({ color: '無色', rested: false, sourceCard: '' });
+
+        let drawMsg = '';
+        if (myState.turn === 1 && myState.isFirstPlayer) {
+            drawMsg = '（先攻1ターン目のためドローなし）';
+        } else {
+            const res = drawCardInternal();
+            drawMsg = res === 'overflow' ? '（手札上限10枚のため墓地送り）' : (res === 'empty' ? '（山札0枚）' : '＋1ドロー');
+        }
+
+        currentStep = 'main';
+        renderAll();
+
+        const logMsg = fromAuto
+            ? `▶ Turn ${myState.turn} スタートステップ自動実行：全スタンド・無色EN+1${drawMsg} → メインステップ`
+            : `▶ Turn ${myState.turn} スタートステップ③④完了：無色EN+1${drawMsg} → メインステップ`;
+        syncStateToOpponent(logMsg);
+        TCG.BattleNet.send({
+            type: 'STEP_UPDATE',
+            step: 'main',
+            waiting: false,
+            turn: myState.turn,
+            note: ''
+        });
+        checkLoseConditions();
+    }
+
+    // 手動スタートステップ（通常は自動で進むため確認付きフォールバック）
+    window.doStartStep = function() {
+        if (matchEnded) return;
+        if (waitingStartConfirm) {
+            completeStartStepChargeAndDraw(false);
+            return;
+        }
+        if (!canActMain()) {
+            alert('相手ターン中です。手動で実行する場合は「🔒 ターン制限」を解除してください。');
+            return;
+        }
+        if (!confirm('手動でスタートステップ処理（全スタンド・無色EN+1・1ドロー）を実行しますか？')) return;
+        beginMyStartStep();
+    };
+
+    // ターン終了（③エンドステップへ移行 → 確認不要ならそのまま相手/次ターンのスタートへ自動送り）
+    window.doEndStep = function() {
+        if (matchEnded) return;
+        if (waitingStartConfirm) {
+            alert('スタートステップ②の確認がまだ完了していません。「③ ENチャージ＆④ ドローしてメインへ」を押してください。');
+            return;
+        }
+        if (waitingEndConfirm) {
+            finishEndStepAndPassTurn();
+            return;
+        }
+        if (!isMyTurn && !freeControlMode && TCG.BattleNet.mode !== 'solo') {
+            alert('現在は相手のターンです。');
+            return;
+        }
+
+        currentStep = 'end';
+        const check = shouldPauseForStep(END_EFFECT_RE);
+        if (check.pause) {
+            waitingEndConfirm = true;
+            const note = check.hits.length > 0 ? `該当候補: ${check.hits.join(' / ')}` : '「ターンの終わりに」能力があれば解決してください';
+            addLog('sys', `⏸ 【エンドステップ】${note}（完了したら「ターンを渡す」を押してください）`);
+            TCG.BattleNet.send({
+                type: 'STEP_UPDATE',
+                step: 'end',
+                waiting: true,
+                turn: myState.turn,
+                note: note
+            });
+            renderAll();
+            syncStateToOpponent();
+        } else {
+            finishEndStepAndPassTurn();
+        }
+    };
+
+    function finishEndStepAndPassTurn() {
+        if (matchEnded) return;
+        waitingEndConfirm = false;
+
+        if (TCG.BattleNet.mode === 'solo') {
+            addLog('me', `⏭ Turn ${myState.turn} エンドステップ終了 → 次のターンへ自動進行`);
+            beginMyStartStep();
+            return;
+        }
+
+        isMyTurn = false;
+        currentStep = 'start';
+        oppStepInfo = { step: 'start', waiting: false, turn: (oppState ? oppState.turn : 0) + 1, note: '' };
+
+        const logMsg = `⏭ Turn ${myState.turn} エンドステップ終了 → 相手のスタートステップへ自動移行！`;
+        addLog('me', logMsg);
+        TCG.BattleNet.send({
+            type: 'PASS_TURN',
+            fromName: myState.name,
+            fromTurn: myState.turn,
+            state: getPublicState(),
+            logText: `${myState.name}: ${logMsg}`
+        });
+        showTurnToast(false, oppStepInfo.turn);
+        renderAll();
+    }
+
+    // ===== ステップ確認バー・操作ロックの描画 =====
+    function renderStepUI() {
+        const isSolo = (TCG.BattleNet.mode === 'solo');
+        const ownerPill = document.getElementById('turn-owner-pill');
+        const myBar = document.getElementById('my-status-bar');
+        const oppBar = document.getElementById('opp-status-bar');
+        const stepStart = document.getElementById('step-pill-start');
+        const stepMain = document.getElementById('step-pill-main');
+        const stepEnd = document.getElementById('step-pill-end');
+        const btnEndStep = document.getElementById('btnEndStep');
+        const btnTurnLock = document.getElementById('btnTurnLock');
+        const modeSel = document.getElementById('battleStepMode');
+        const confirmBanner = document.getElementById('step-confirm-banner');
+        const confirmText = document.getElementById('step-confirm-text');
+        const confirmBtn = document.getElementById('btnStepConfirmProceed');
+
+        if (modeSel && modeSel.value !== stepPauseMode) {
+            modeSel.value = stepPauseMode;
+        }
+
+        if (btnTurnLock) {
+            btnTurnLock.style.display = isSolo ? 'none' : 'inline-block';
+            btnTurnLock.textContent = freeControlMode ? '🔓 自由操作ON' : '🔒 ターン制限';
+            btnTurnLock.classList.toggle('free-on', freeControlMode);
+        }
+
+        const activeStep = (isSolo || isMyTurn) ? currentStep : oppStepInfo.step;
+        const isPausedHere = waitingStartConfirm || waitingEndConfirm;
+
+        if (ownerPill) {
+            if (isSolo) {
+                ownerPill.textContent = `SOLO T${myState.turn}`;
+                ownerPill.className = 'turn-owner-pill is-me';
+            } else if (isMyTurn) {
+                ownerPill.textContent = `🟢 自分のターン T${myState.turn}`;
+                ownerPill.className = 'turn-owner-pill is-me';
+            } else {
+                const ot = oppState ? oppState.turn : oppStepInfo.turn;
+                ownerPill.textContent = `🔴 相手のターン T${ot || 1}`;
+                ownerPill.className = 'turn-owner-pill is-opp';
+            }
+        }
+
+        if (myBar) myBar.classList.toggle('active-turn', isSolo || isMyTurn);
+        if (oppBar) oppBar.classList.toggle('active-turn', !isSolo && !isMyTurn);
+
+        [
+            [stepStart, 'start'],
+            [stepMain, 'main'],
+            [stepEnd, 'end']
+        ].forEach(([el, stepKey]) => {
+            if (!el) return;
+            el.className = 'step-pill';
+            if (activeStep === stepKey) {
+                if (isSolo || isMyTurn) {
+                    el.classList.add('active');
+                    if (isPausedHere) el.classList.add('paused');
+                } else {
+                    el.classList.add('active-opp');
+                }
+            }
+        });
+
+        if (btnEndStep) {
+            if (waitingStartConfirm) {
+                btnEndStep.disabled = true;
+                btnEndStep.textContent = '⏸ 開始時処理中';
+                btnEndStep.className = 'btn-gray btn-sm';
+            } else if (waitingEndConfirm) {
+                btnEndStep.disabled = false;
+                btnEndStep.textContent = isSolo ? '▶ 次のターンへ' : '▶ 相手へ渡す';
+                btnEndStep.className = 'btn-warn btn-sm';
+            } else if (isSolo || isMyTurn || freeControlMode) {
+                btnEndStep.disabled = false;
+                btnEndStep.textContent = '⏭ ターン終了';
+                btnEndStep.className = 'btn-green btn-sm';
+            } else {
+                btnEndStep.disabled = true;
+                btnEndStep.textContent = '⏳ 相手ターン中';
+                btnEndStep.className = 'btn-gray btn-sm';
+            }
+        }
+
+        if (confirmBanner && confirmText && confirmBtn) {
+            if (waitingStartConfirm) {
+                const hits = findTimingCardsOnFields(START_EFFECT_RE);
+                confirmText.textContent = hits.length > 0
+                    ? `⏸ スタートステップ②（開始時処理）：${hits.join(' / ')} の効果を解決後に進んでください`
+                    : '⏸ スタートステップ②（開始時処理）：①全スタンド完了。効果解決後に進んでください';
+                confirmBtn.textContent = '③ ENチャージ＆④ ドローしてメインへ ▶';
+                confirmBtn.onclick = () => completeStartStepChargeAndDraw(false);
+                confirmBtn.style.display = 'inline-block';
+                confirmBanner.style.display = 'flex';
+            } else if (waitingEndConfirm) {
+                const hits = findTimingCardsOnFields(END_EFFECT_RE);
+                confirmText.textContent = hits.length > 0
+                    ? `⏸ エンドステップ（終了時処理）：${hits.join(' / ')} の効果を解決後にターンを渡してください`
+                    : '⏸ エンドステップ（終了時処理）：「ターンの終わりに」能力を解決後に進んでください';
+                confirmBtn.textContent = isSolo ? '次のターンへ進む ▶' : '相手へターンを渡す ▶';
+                confirmBtn.onclick = () => finishEndStepAndPassTurn();
+                confirmBtn.style.display = 'inline-block';
+                confirmBanner.style.display = 'flex';
+            } else if (!matchEnded && !isSolo && !isMyTurn && oppStepInfo.waiting) {
+                const stepName = oppStepInfo.step === 'start' ? 'スタートステップ②' : 'エンドステップ';
+                confirmText.textContent = `⏳ 相手が${stepName}の効果処理を確認中です...${oppStepInfo.note ? '（' + oppStepInfo.note + '）' : ''}`;
+                confirmBtn.style.display = 'none';
+                confirmBanner.style.display = 'flex';
+            } else {
+                confirmBanner.style.display = 'none';
+            }
+        }
     }
 
     // ===== 右サイドバー：カード拡大プレビュー =====
@@ -623,6 +1009,10 @@
     function triggerMatchEnd(iWon, reasonText, notifyOpponent) {
         if (matchEnded) return;
         matchEnded = true;
+        waitingStartConfirm = false;
+        waitingEndConfirm = false;
+        oppStepInfo.waiting = false;
+        renderStepUI();
 
         addLog('sys', iWon ? `🏆 勝利！ ${reasonText}` : `💀 敗北... ${reasonText}`);
         if (notifyOpponent && TCG.BattleNet.isConnected()) {
@@ -668,6 +1058,8 @@
         }
 
         closeResultModal();
+        waitingStartConfirm = false;
+        waitingEndConfirm = false;
         roomState.myReady = false;
         roomState.matchLaunching = false;
 
@@ -701,18 +1093,38 @@
             ? document.getElementById('ruleMode').value
             : roomState.ruleMode;
         const cfg = (mode === 'simple') ? TCG.CONFIG.RULES.SIMPLE : TCG.CONFIG.RULES.NORMAL;
+        const prevIsFirst = myState.isFirstPlayer;
 
         matchEnded = false;
+        waitingStartConfirm = false;
+        waitingEndConfirm = false;
+        currentStep = 'main';
+        lastDyedEnIndex = -1;
+
         myState = createInitialState();
         myState.name = document.getElementById('playerName').value.trim() || 'プレイヤー';
         myState.life = cfg.life;
+        myState.isFirstPlayer = prevIsFirst;
         myState.deck = shuffleArray(activeDeckNames.map(n => ({ ...TCG.CardDB.map[n] })));
 
         for (let i = 0; i < cfg.hand && myState.deck.length > 0; i++) {
             myState.hand.push(myState.deck.pop());
         }
 
-        window.cancelDyeMode();
+        if (TCG.BattleNet.mode === 'solo') {
+            isMyTurn = true;
+            myState.turn = 1;
+            myState.en.push({ color: '無色', rested: false, sourceCard: '' });
+            if (!prevIsFirst) drawCardInternal();
+        } else if (prevIsFirst) {
+            isMyTurn = true;
+            myState.turn = 1;
+            myState.en.push({ color: '無色', rested: false, sourceCard: '' });
+        } else {
+            isMyTurn = false;
+            myState.turn = 0;
+        }
+
         resetCardPreview();
         renderAll();
         syncStateToOpponent(`盤面を初期化しました（ライフ${cfg.life} / 初手${myState.hand.length}枚 / 山札${myState.deck.length}枚）`);
@@ -727,37 +1139,7 @@
         return copy;
     }
 
-    // ===== ステップ処理 =====
-    window.doStartStep = function() {
-        myState.turn += 1;
-        myState.dyedThisTurn = false;
-
-        myState.field.forEach(s => {
-            s.rested = false;
-            s.summonedThisTurn = false;
-        });
-        myState.en.forEach(e => { e.rested = false; });
-
-        myState.en.push({ color: '無色', rested: false, sourceCard: '' });
-
-        let drawMsg = '';
-        if (myState.turn === 1 && myState.isFirstPlayer) {
-            drawMsg = '（先攻1ターン目のためドローなし）';
-        } else {
-            const res = drawCardInternal();
-            drawMsg = res === 'overflow' ? '（手札上限10枚のため墓地送り）' : '＋1ドロー';
-        }
-
-        renderAll();
-        syncStateToOpponent(`▶ Turn ${myState.turn} スタートステップ実行：全スタンド・無色EN+1${drawMsg}`);
-        checkLoseConditions();
-    };
-
-    window.doEndStep = function() {
-        window.cancelDyeMode();
-        syncStateToOpponent(`⏭ Turn ${myState.turn} エンドステップを宣言し、ターンを終了しました。`);
-    };
-
+    // ===== ドロー・シャッフル =====
     window.drawCard = function() {
         const res = drawCardInternal();
         renderAll();
@@ -802,12 +1184,8 @@
         }
     }
 
-    // ===== EN操作 =====
+    // ===== EN操作 ＆ 左から自動EN染め =====
     function toggleEN(index) {
-        if (pendingDyeHandIndex !== null) {
-            executeDyeEN(index);
-            return;
-        }
         myState.en[index].rested = !myState.en[index].rested;
         renderAll();
         syncStateToOpponent();
@@ -825,49 +1203,52 @@
         syncStateToOpponent('ENを全回復しました。');
     };
 
-    function startDyeMode(handIdx) {
+    function findLeftmostColorlessEnIndex() {
+        return myState.en.findIndex(e => e.color === '無色');
+    }
+
+    function autoDyeLeftmostEN(handIdx) {
+        if (!canActMain()) {
+            alert('相手ターン中はENを染められません。（カード効果の場合は「🔒 ターン制限」を解除してください）');
+            return;
+        }
         if (myState.dyedThisTurn) {
             alert('ENを染めるのは1ターンに1回までです！');
             return;
         }
-        const hasColorless = myState.en.some(e => e.color === '無色');
-        if (!hasColorless) {
+        const targetIdx = findLeftmostColorlessEnIndex();
+        if (targetIdx === -1) {
             alert('染められる「無色ENスロット」がありません！');
             return;
         }
         const card = myState.hand[handIdx];
-        if (card.mainColor === '無色') {
+        if (!card || card.mainColor === '無色') {
             alert('このカードには色コストがないため、ENを染められません。');
             return;
         }
-        window.closeModal();
-        pendingDyeHandIndex = handIdx;
-        document.getElementById('dye-banner-text').textContent = `🎨 「${card.name}」で【${card.mainColor}】に染める無色ENをクリックしてください`;
-        document.getElementById('dye-banner').style.display = 'flex';
-        renderAll();
-    }
 
-    function executeDyeEN(enIndex) {
-        const slot = myState.en[enIndex];
-        if (slot.color !== '無色') {
-            alert('すでに色がついているENは染め直せません。無色ENを選んでください！');
-            return;
-        }
-        const card = myState.hand.splice(pendingDyeHandIndex, 1)[0];
+        myState.hand.splice(handIdx, 1);
+        const slot = myState.en[targetIdx];
         slot.color = card.mainColor;
         slot.sourceCard = card.name;
         myState.dyedThisTurn = true;
-        window.cancelDyeMode();
-        renderAll();
-        syncStateToOpponent(`🎨 手札の「${card.name}」をENに送り、スロット${enIndex + 1}を【${slot.color}】に染めました！`);
-    }
 
-    window.cancelDyeMode = function() {
-        pendingDyeHandIndex = null;
-        const banner = document.getElementById('dye-banner');
-        if (banner) banner.style.display = 'none';
+        // 染まったスロットを視覚的に強調フラッシュ
+        lastDyedEnIndex = targetIdx;
+        if (dyeAnimTimer) clearTimeout(dyeAnimTimer);
+        dyeAnimTimer = setTimeout(() => {
+            lastDyedEnIndex = -1;
+            const enContainer = document.getElementById('my-en-slots');
+            if (enContainer && enContainer.children[targetIdx]) {
+                enContainer.children[targetIdx].classList.remove('just-dyed');
+            }
+        }, 1250);
+
+        window.closeModal();
         renderAll();
-    };
+        const restNote = slot.rested ? '（※レスト状態のまま維持）' : '';
+        syncStateToOpponent(`🎨 「${card.name}」で左から${targetIdx + 1}番目の無色ENを【${slot.color}】に染めました！${restNote}`);
+    }
 
     function tryAutoPayCost(card) {
         const neededTotal = card.cost;
@@ -904,6 +1285,8 @@
         showCardPreview(card, false);
         const payableIndices = tryAutoPayCost(card);
         const maxField = TCG.CONFIG.RULES.MAX_FIELD_SUMMONS;
+        const turnAllowed = canActMain();
+        const leftColorlessIdx = findLeftmostColorlessEnIndex();
 
         document.getElementById('modal-title').textContent = card.name;
         document.getElementById('modal-sub').textContent =
@@ -918,33 +1301,68 @@
 
         if (!card.isSpell) {
             const fieldFull = myState.field.length >= maxField;
+            let summonLabel;
+            if (!turnAllowed) summonLabel = '🔒 相手ターン中（自由操作ONで可）';
+            else if (fieldFull) summonLabel = `🚫 場が上限(${maxField}体)のため出せません`;
+            else if (payableIndices) summonLabel = `✨ コスト自動支払いで召喚（EN ${card.cost} 消費）`;
+            else summonLabel = `⚠️ EN不足（コスト ${card.cost} / ${card.colorRaw}）`;
+
             addModalBtn(
                 actions,
-                fieldFull ? `🚫 場が上限(${maxField}体)のため出せません` :
-                    (payableIndices ? `✨ コスト自動支払いで召喚（EN ${card.cost} 消費）` : `⚠️ EN不足（コスト ${card.cost} / ${card.colorRaw}）`),
+                summonLabel,
                 'btn-green',
                 () => playCardFromHand(handIdx, true),
-                fieldFull || !payableIndices
+                !turnAllowed || fieldFull || !payableIndices
             );
             addModalBtn(
                 actions,
-                '🃏 コスト軽減・効果で召喚（EN消費なし）',
+                !turnAllowed ? '🔒 効果召喚（自由操作ONで可）' : '🃏 コスト軽減・効果で召喚（EN消費なし）',
                 '',
                 () => playCardFromHand(handIdx, false),
-                fieldFull
+                !turnAllowed || fieldFull
             );
         } else {
+            let spellLabel;
+            if (!turnAllowed) spellLabel = '🔒 相手ターン中（自由操作ONで可）';
+            else if (payableIndices) spellLabel = `⚡ コスト自動支払いでスペル使用（EN ${card.cost} 消費）`;
+            else spellLabel = `⚠️ EN不足（コスト ${card.cost} / ${card.colorRaw}）`;
+
             addModalBtn(
                 actions,
-                payableIndices ? `⚡ コスト自動支払いでスペル使用（EN ${card.cost} 消費）` : `⚠️ EN不足（コスト ${card.cost} / ${card.colorRaw}）`,
+                spellLabel,
                 'btn-green',
                 () => playCardFromHand(handIdx, true),
-                !payableIndices
+                !turnAllowed || !payableIndices
             );
-            addModalBtn(actions, '⚡ コスト軽減・効果でスペル使用（EN消費なし）', '', () => playCardFromHand(handIdx, false));
+            addModalBtn(
+                actions,
+                !turnAllowed ? '🔒 効果スペル使用（自由操作ONで可）' : '⚡ コスト軽減・効果でスペル使用（EN消費なし）',
+                '',
+                () => playCardFromHand(handIdx, false),
+                !turnAllowed
+            );
         }
 
-        addModalBtn(actions, `🎨 このカードでENを染める（色: ${card.mainColor}）`, 'btn-warn', () => startDyeMode(handIdx));
+        // 左から自動EN染めボタン
+        let dyeLabel = '';
+        let dyeDisabled = false;
+        if (!turnAllowed) {
+            dyeLabel = '🔒 相手ターン中はEN染め不可';
+            dyeDisabled = true;
+        } else if (myState.dyedThisTurn) {
+            dyeLabel = '🎨 ENを染める（今ターン使用済）';
+            dyeDisabled = true;
+        } else if (card.mainColor === '無色') {
+            dyeLabel = '🎨 無色カードのためEN染め不可';
+            dyeDisabled = true;
+        } else if (leftColorlessIdx === -1) {
+            dyeLabel = '🎨 無色ENスロットがありません';
+            dyeDisabled = true;
+        } else {
+            dyeLabel = `🎨 ENを染める（左から${leftColorlessIdx + 1}番目 → ${card.mainColor}）`;
+        }
+        addModalBtn(actions, dyeLabel, 'btn-warn', () => autoDyeLeftmostEN(handIdx), dyeDisabled);
+
         addModalBtn(actions, '🪦 墓地へ捨てる', 'btn-red', () => {
             const c = myState.hand.splice(handIdx, 1)[0];
             myState.graveyard.push(c);
@@ -958,6 +1376,10 @@
     }
 
     function playCardFromHand(handIdx, payCost) {
+        if (!canActMain()) {
+            alert('相手ターン中です。効果でプレイする場合は「🔒 ターン制限」を解除してください。');
+            return;
+        }
         const card = myState.hand[handIdx];
         if (!card.isSpell && myState.field.length >= TCG.CONFIG.RULES.MAX_FIELD_SUMMONS) {
             alert('自分の場はすでに上限（7体）のためプレイできません！');
@@ -999,6 +1421,8 @@
         if (!unit) return;
         showCardPreview(unit, true);
 
+        const turnAllowed = canActMain();
+
         document.getElementById('modal-title').textContent = unit.name;
         document.getElementById('modal-sub').textContent =
             `${unit.type} ｜ 現在Pow: ${unit.currentPower} (元${unit.power}) ｜ 打点: ${unit.damage} ｜ ${unit.rested ? 'レスト' : 'スタンド'}`;
@@ -1011,19 +1435,31 @@
 
         if (side === 'me') {
             if (!unit.rested) {
-                addModalBtn(actions, `⚔️ 相手プレイヤーへ攻撃宣言（打点: ${unit.damage}）`, 'btn-red', () => {
-                    unit.rested = true;
-                    window.closeModal();
-                    renderAll();
-                    syncStateToOpponent(`⚔️ 「${unit.name}」で相手プレイヤーへ攻撃宣言！（打点: ${unit.damage}）`);
-                    TCG.BattleNet.send({ type: 'DIRECT_ATTACK', attacker: unit.name, damage: unit.damage });
-                });
-                addModalBtn(actions, '⚔️ 相手サモンへ攻撃（レストにしてログ宣言）', 'btn-warn', () => {
-                    unit.rested = true;
-                    window.closeModal();
-                    renderAll();
-                    syncStateToOpponent(`⚔️ 「${unit.name}」（Pow:${unit.currentPower}）が相手サモンへ攻撃宣言！`);
-                });
+                addModalBtn(
+                    actions,
+                    turnAllowed ? `⚔️ 相手プレイヤーへ攻撃宣言（打点: ${unit.damage}）` : '🔒 相手ターン中は攻撃不可',
+                    'btn-red',
+                    () => {
+                        unit.rested = true;
+                        window.closeModal();
+                        renderAll();
+                        syncStateToOpponent(`⚔️ 「${unit.name}」で相手プレイヤーへ攻撃宣言！（打点: ${unit.damage}）`);
+                        TCG.BattleNet.send({ type: 'DIRECT_ATTACK', attacker: unit.name, damage: unit.damage });
+                    },
+                    !turnAllowed
+                );
+                addModalBtn(
+                    actions,
+                    turnAllowed ? '⚔️ 相手サモンへ攻撃（レストにしてログ宣言）' : '🔒 相手ターン中は攻撃不可',
+                    'btn-warn',
+                    () => {
+                        unit.rested = true;
+                        window.closeModal();
+                        renderAll();
+                        syncStateToOpponent(`⚔️ 「${unit.name}」（Pow:${unit.currentPower}）が相手サモンへ攻撃宣言！`);
+                    },
+                    !turnAllowed
+                );
             }
             addModalBtn(actions, unit.rested ? '🔄 スタンド状態に戻す' : '🔄 レスト状態にする', '', () => {
                 unit.rested = !unit.rested;
@@ -1190,6 +1626,7 @@
                 if (TCG.BattleNet.role === 'guest' && msg.ruleMode) {
                     roomState.ruleMode = msg.ruleMode;
                     roomState.firstOrderMode = msg.firstOrderMode || 'random';
+                    roomState.stepPauseMode = msg.stepPauseMode || 'effects';
                 }
                 addRoomChat('sys', `${roomState.oppName} が準備部屋に合流しました！`);
                 renderRoomView();
@@ -1209,11 +1646,12 @@
                 if (TCG.BattleNet.role === 'guest') {
                     roomState.ruleMode = msg.ruleMode || 'normal';
                     roomState.firstOrderMode = msg.firstOrderMode || 'random';
+                    roomState.stepPauseMode = msg.stepPauseMode || 'effects';
                     roomState.myReady = false;
                     roomState.oppReady = false;
                     const ruleLabel = roomState.ruleMode === 'simple' ? '簡易テスト(20枚/ライフ10)' : '通常(40枚/ライフ20)';
                     const orderLabel = roomState.firstOrderMode === 'random' ? '自動ランダム' : (roomState.firstOrderMode === 'host' ? 'ホスト先攻' : 'ゲスト先攻');
-                    addRoomChat('sys', `ホストがルールを変更しました：${ruleLabel} ／ 先攻決定: ${orderLabel}（準備完了をリセット）`);
+                    addRoomChat('sys', `ホストが設定変更：${ruleLabel} ／ 先攻: ${orderLabel} ／ ステップ: ${stepModeLabel(roomState.stepPauseMode)}（準備完了をリセット）`);
                     renderRoomView();
                 }
                 break;
@@ -1225,13 +1663,41 @@
             case 'START_MATCH': {
                 const myIsFirst = (TCG.BattleNet.role === 'host') ? !!msg.hostIsFirst : !msg.hostIsFirst;
                 roomState.ruleMode = msg.ruleMode || roomState.ruleMode;
+                roomState.stepPauseMode = msg.stepPauseMode || 'effects';
                 launchMatch({
                     ruleMode: roomState.ruleMode,
                     myIsFirst: myIsFirst,
+                    stepMode: roomState.stepPauseMode,
                     isSolo: false
                 });
                 break;
             }
+
+            case 'STEP_MODE_CHANGE':
+                stepPauseMode = msg.stepPauseMode || 'effects';
+                roomState.stepPauseMode = stepPauseMode;
+                addLog('sys', `${msg.by || '対戦相手'} がステップ確認モードを「${stepModeLabel(stepPauseMode)}」に変更しました。`);
+                renderStepUI();
+                break;
+
+            case 'STEP_UPDATE':
+                oppStepInfo = {
+                    step: msg.step || 'main',
+                    waiting: !!msg.waiting,
+                    turn: msg.turn || oppStepInfo.turn,
+                    note: msg.note || ''
+                };
+                renderStepUI();
+                break;
+
+            case 'PASS_TURN':
+                if (msg.state) {
+                    oppState = msg.state;
+                }
+                if (msg.logText) addLog('opp', msg.logText);
+                renderOpponent();
+                beginMyStartStep();
+                break;
 
             case 'MATCH_END':
                 triggerMatchEnd(!msg.senderWon, msg.reason || '試合が終了しました。', false);
@@ -1284,7 +1750,7 @@
         document.getElementById('my-hand-count').textContent = myState.hand.length;
         document.getElementById('my-grave-count').textContent = myState.graveyard.length;
         document.getElementById('my-field-count').textContent = `${myState.field.length} / 7`;
-        document.getElementById('dye-status-text').textContent = myState.dyedThisTurn ? 'EN染め：使用済' : 'EN染め：未使用';
+        document.getElementById('dye-status-text').textContent = myState.dyedThisTurn ? 'EN染め：使用済' : 'EN染め：未使用（左から自動）';
 
         const fieldGrid = document.getElementById('my-field-grid');
         fieldGrid.innerHTML = '';
@@ -1298,9 +1764,12 @@
         document.getElementById('my-en-summary').textContent = `${standEnCount}/${myState.en.length}`;
         myState.en.forEach((slot, idx) => {
             const el = document.createElement('div');
-            el.className = `en-slot en-${slot.color} ${slot.rested ? 'rested' : ''} ${(pendingDyeHandIndex !== null && slot.color === '無色') ? 'dye-target' : ''}`;
+            el.className = `en-slot en-${slot.color} ${slot.rested ? 'rested' : ''} ${idx === lastDyedEnIndex ? 'just-dyed' : ''}`;
             el.textContent = slot.color === '無色' ? '無' : slot.color;
-            el.title = slot.sourceCard ? `${slot.color}EN (元カード: ${slot.sourceCard})` : `${slot.color}EN`;
+            const stateStr = slot.rested ? 'レスト' : 'スタンド';
+            el.title = slot.sourceCard
+                ? `スロット${idx + 1}: ${slot.color}EN（元: ${slot.sourceCard}）[${stateStr}]`
+                : `スロット${idx + 1}: ${slot.color}EN [${stateStr}]`;
             el.onclick = () => toggleEN(idx);
             enContainer.appendChild(el);
         });
@@ -1324,6 +1793,7 @@
         });
 
         renderOpponent();
+        renderStepUI();
     }
 
     function renderOpponent() {
@@ -1346,10 +1816,11 @@
         oppEn.innerHTML = '';
         const standCount = oppState.en.filter(e => !e.rested).length;
         document.getElementById('opp-en-summary').textContent = `${standCount}/${oppState.en.length}`;
-        oppState.en.forEach(slot => {
+        oppState.en.forEach((slot, idx) => {
             const el = document.createElement('div');
             el.className = `en-slot en-${slot.color} ${slot.rested ? 'rested' : ''}`;
             el.textContent = slot.color === '無色' ? '無' : slot.color;
+            el.title = `相手スロット${idx + 1}: ${slot.color}EN`;
             oppEn.appendChild(el);
         });
     }
