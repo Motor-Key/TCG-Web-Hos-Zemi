@@ -1,5 +1,5 @@
 // ==========================================
-// 対戦盤面・準備部屋・先攻後攻自動進行（battle.html用）
+// 対戦盤面・準備部屋・先攻後攻自動進行・カード拡大プレビュー（battle.html用）
 // ==========================================
 (function() {
     let activeDeckNames = [];
@@ -93,9 +93,9 @@
             const activeDeck = TCG.DeckStorage.getActiveDeck();
             const validCount = activeDeck.cards.filter(n => TCG.CardDB.map[n]).length;
             if (validCount > 0) {
-                infoEl.innerHTML = `✅ カードDB <strong>${TCG.CardDB.list.length}種</strong> 読込完了 ／ 選択中デッキ「<strong>${TCG.escapeHtml(activeDeck.name)}</strong>」: <strong>${validCount}枚</strong>`;
+                infoEl.innerHTML = `✅ カードDB <strong>${TCG.CardDB.list.length}種</strong> 読込完了 ／ 選択中「<strong>${TCG.escapeHtml(activeDeck.name)}</strong>」: <strong>${validCount}枚</strong>`;
             } else {
-                infoEl.innerHTML = `⚠️ カードDB <strong>${TCG.CardDB.list.length}種</strong> 読込完了（選択中デッキが空です。「デッキコードから読込」か「テスト用仮デッキを自動生成」が使えます）`;
+                infoEl.innerHTML = `⚠️ カードDB <strong>${TCG.CardDB.list.length}種</strong> 読込完了（選択中デッキが空です。「コード読込」か「仮デッキ生成」が使えます）`;
             }
         } catch (err) {
             console.error(err);
@@ -130,7 +130,6 @@
         if (!select) return;
         TCG.DeckStorage.setActiveDeck(select.value);
 
-        // もう片方のプルダウンも同期
         const otherId = source === 'room' ? 'lobbyDeckSelect' : 'roomDeckSelect';
         const other = document.getElementById(otherId);
         if (other) other.value = select.value;
@@ -200,7 +199,7 @@
             activeDeckNames.push(card.name);
             idx++;
         }
-        activeDeckLabel = `テスト用仮デッキ`;
+        activeDeckLabel = 'テスト用仮デッキ';
 
         document.getElementById('deck-load-info').innerHTML = `🧪 テスト用仮デッキ（<strong>${activeDeckNames.length}枚</strong>）をセットしました！`;
 
@@ -228,7 +227,7 @@
 
         document.getElementById('opponent-area').style.display = 'none';
         document.getElementById('btnSurrender').style.display = 'none';
-        document.getElementById('btnBackToRoom').textContent = '🏠 ロビーへ戻る';
+        document.getElementById('btnBackToRoom').textContent = '🏠 ロビーへ';
         document.getElementById('room-label').textContent = 'SOLO';
         setConnBadge('1人回しモード', 'solo');
 
@@ -250,7 +249,6 @@
         document.getElementById('btnJoin').disabled = true;
         updateLobbyMsg(role === 'host' ? `準備部屋「${pass}」を作成中...` : `準備部屋「${pass}」へ接続中...`);
 
-        // 部屋状態初期化
         roomState = {
             ruleMode: document.getElementById('ruleMode').value,
             firstOrderMode: 'random',
@@ -284,12 +282,11 @@
         document.getElementById('room-pass-display').textContent = pass;
         document.getElementById('room-chat-log').innerHTML = '';
 
-        // ルール設定はホストのみ編集可能
         document.getElementById('roomRuleMode').disabled = !isHost;
         document.getElementById('roomOrderMode').disabled = !isHost;
         document.getElementById('room-settings-note').textContent = isHost
-            ? '（変更すると相手にも自動同期されます）'
-            : '（ホスト側で設定・変更されます）';
+            ? '（変更すると相手にも自動同期）'
+            : '（ホスト側で設定されます）';
 
         switchScreen('room');
         renderRoomView();
@@ -305,7 +302,6 @@
         const isHost = TCG.BattleNet.role === 'host';
         const myName = document.getElementById('playerName').value.trim() || 'プレイヤー';
 
-        // 自分側カード
         document.getElementById('room-me-role').textContent = isHost ? 'ホスト（自分）' : 'ゲスト（自分）';
         document.getElementById('room-me-name').textContent = myName;
         document.getElementById('room-me-deck').textContent = `使用デッキ: ${activeDeckLabel}（${activeDeckNames.length}枚）`;
@@ -314,7 +310,6 @@
         meReadyEl.className = 'ready-badge ' + (roomState.myReady ? 'ready' : 'waiting');
         document.getElementById('room-card-me').classList.toggle('is-ready', roomState.myReady);
 
-        // 相手側カード
         document.getElementById('room-opp-role').textContent = isHost ? 'ゲスト（相手）' : 'ホスト（相手）';
         const oppReadyEl = document.getElementById('room-opp-ready');
         if (roomState.oppConnected) {
@@ -331,24 +326,21 @@
             document.getElementById('room-card-opp').classList.remove('is-ready');
         }
 
-        // 設定プルダウンの同期表示
         document.getElementById('roomRuleMode').value = roomState.ruleMode;
         document.getElementById('roomOrderMode').value = roomState.firstOrderMode;
 
-        // デッキ枚数チェックの注意表示
         const requiredCount = roomState.ruleMode === 'simple'
             ? TCG.CONFIG.RULES.SIMPLE_DECK_CARDS
             : TCG.CONFIG.RULES.MAX_DECK_CARDS;
         const warnEl = document.getElementById('room-deck-warning');
         if (activeDeckNames.length === 0) {
-            warnEl.textContent = '⚠️ デッキが空です。デッキを選択するか「仮デッキ生成」を押してください。';
+            warnEl.textContent = '⚠️ デッキが空です。デッキを選択するか「仮デッキ」を押してください。';
         } else if (activeDeckNames.length !== requiredCount) {
-            warnEl.textContent = `ℹ️ 現在のルール推奨枚数は${requiredCount}枚です（選択中: ${activeDeckNames.length}枚／そのままテスト開始も可）。`;
+            warnEl.textContent = `ℹ️ 推奨枚数は${requiredCount}枚です（選択中: ${activeDeckNames.length}枚／このまま開始も可）。`;
         } else {
             warnEl.textContent = '';
         }
 
-        // 準備完了ボタン
         const btnReady = document.getElementById('btnToggleReady');
         if (roomState.myReady) {
             btnReady.textContent = '⏳ 準備完了を解除する';
@@ -358,7 +350,6 @@
             btnReady.className = 'btn-green room-ready-btn';
         }
 
-        // 開始ヒント
         const hintEl = document.getElementById('room-start-hint');
         if (!roomState.oppConnected) {
             hintEl.textContent = '相手の入室を待っています（先に準備完了にしておくこともできます）。';
@@ -387,7 +378,6 @@
         if (TCG.BattleNet.role !== 'host') return;
         roomState.ruleMode = document.getElementById('roomRuleMode').value;
         roomState.firstOrderMode = document.getElementById('roomOrderMode').value;
-        // ルール変更時は誤開始防止のためお互いの準備状態をリセット
         roomState.myReady = false;
         roomState.oppReady = false;
 
@@ -429,7 +419,6 @@
         });
     }
 
-    // 両者Readyになったらホストが自動で先攻・後攻を決めて試合開始を発行
     function checkAutoStartMatch() {
         if (TCG.BattleNet.role !== 'host') return;
         if (!roomState.oppConnected || !roomState.myReady || !roomState.oppReady) return;
@@ -501,7 +490,7 @@
         switchScreen('lobby');
     };
 
-    // ===== 試合開始・開幕シーケンス（自動シャッフル・初手・先攻Turn1自動実行） =====
+    // ===== 試合開始・開幕シーケンス =====
     function launchMatch({ ruleMode, myIsFirst, isSolo }) {
         matchEnded = false;
         roomState.matchLaunching = false;
@@ -509,6 +498,7 @@
         roomState.oppReady = false;
         closeResultModal();
         dismissDamageAlert();
+        resetCardPreview();
 
         const cfg = (ruleMode === 'simple') ? TCG.CONFIG.RULES.SIMPLE : TCG.CONFIG.RULES.NORMAL;
 
@@ -522,7 +512,6 @@
         document.getElementById('log-list').innerHTML = '';
         oppState = null;
 
-        // 自分の盤面初期化
         myState = createInitialState();
         myState.name = document.getElementById('playerName').value.trim() || 'プレイヤー';
         myState.life = cfg.life;
@@ -540,7 +529,6 @@
         addLog('sys', `⚔️ 対戦開始！（${ruleLabel} ／ あなたは【${myIsFirst ? '先攻' : '後攻'}】です）`);
         addLog('me', `初期セットアップ完了（ライフ${cfg.life} / 初手${myState.hand.length}枚 / 山札${myState.deck.length}枚）`);
 
-        // 先攻プレイヤーは Turn 1 スタートステップ（無色EN+1・ドローなし）を自動実行してメインステップへ
         if (myIsFirst) {
             myState.turn = 1;
             myState.dyedThisTurn = false;
@@ -572,7 +560,48 @@
         if (bannerTimer) clearTimeout(bannerTimer);
         bannerTimer = setTimeout(() => {
             overlay.classList.remove('open');
-        }, 2100);
+        }, 2000);
+    }
+
+    // ===== 右サイドバー：カード拡大プレビュー =====
+    function showCardPreview(card, isBoardUnit = false) {
+        const body = document.getElementById('card-preview-body');
+        const badge = document.getElementById('preview-badge');
+        if (!body || !card) return;
+
+        badge.textContent = card.type || (card.isSpell ? 'スペル' : 'サモン');
+
+        const powText = isBoardUnit
+            ? `Pow: ${card.currentPower}${card.currentPower !== card.power ? ` (元${card.power})` : ''}`
+            : `Pow: ${card.power}`;
+        const stateBadge = isBoardUnit
+            ? `<span class="preview-chip">${card.rested ? 'レスト' : 'スタンド'}${card.summonedThisTurn ? ' / 酔い' : ''}</span>`
+            : '';
+
+        const effectHtml = card.effect
+            ? TCG.CardDB.parseColorTags(card.effect)
+            : '<span style="color:#64748b;">（効果テキストなし）</span>';
+
+        body.innerHTML = `
+            <div class="preview-ruby">${TCG.escapeHtml(card.ruby || '')}</div>
+            <div class="preview-name">${TCG.escapeHtml(card.name)}</div>
+            <div class="preview-meta-row">
+                <span class="preview-chip">コスト: ${card.cost} (${TCG.escapeHtml(card.colorRaw || '無色')})</span>
+                ${!card.isSpell ? `<span class="preview-chip pow">${powText}</span>` : ''}
+                ${!card.isSpell ? `<span class="preview-chip dmg">打点: ${card.damage}</span>` : ''}
+                ${stateBadge}
+            </div>
+            <div class="preview-effect-box">${effectHtml}</div>
+        `;
+    }
+
+    function resetCardPreview() {
+        const body = document.getElementById('card-preview-body');
+        const badge = document.getElementById('preview-badge');
+        if (badge) badge.textContent = '';
+        if (body) {
+            body.innerHTML = '<div class="preview-placeholder">盤面や手札のカードにカーソルを合わせると、効果テキストとステータスがここに拡大表示されます。</div>';
+        }
     }
 
     // ===== 試合終了・投了・準備部屋への帰還 =====
@@ -658,7 +687,7 @@
         return true;
     }
 
-    // ===== ゲーム盤面リセット（手動テスト用） =====
+    // ===== ゲーム盤面リセット =====
     window.resetGame = function(ask = true) {
         if (ask && !confirm('自分の盤面を初期状態にリセットしますか？')) return;
 
@@ -678,6 +707,7 @@
         }
 
         window.cancelDyeMode();
+        resetCardPreview();
         renderAll();
         syncStateToOpponent(`盤面を初期化しました（ライフ${cfg.life} / 初手${myState.hand.length}枚 / 山札${myState.deck.length}枚）`);
     };
@@ -865,6 +895,7 @@
     // ===== 手札のカード操作 =====
     function openHandModal(handIdx) {
         const card = myState.hand[handIdx];
+        showCardPreview(card, false);
         const payableIndices = tryAutoPayCost(card);
         const maxField = TCG.CONFIG.RULES.MAX_FIELD_SUMMONS;
 
@@ -872,7 +903,9 @@
         document.getElementById('modal-sub').textContent =
             `${card.type} ｜ コスト: ${card.cost} (${card.colorRaw || '無色'})` +
             (!card.isSpell ? ` ｜ Pow: ${card.power} / 打点: ${card.damage}` : '');
-        document.getElementById('modal-effect').textContent = card.effect || '（効果テキストなし）';
+        document.getElementById('modal-effect').innerHTML = card.effect
+            ? TCG.CardDB.parseColorTags(card.effect)
+            : '（効果テキストなし）';
 
         const actions = document.getElementById('modal-actions');
         actions.innerHTML = '';
@@ -958,11 +991,14 @@
         const list = side === 'me' ? myState.field : (oppState ? oppState.field : []);
         const unit = list[fieldIdx];
         if (!unit) return;
+        showCardPreview(unit, true);
 
         document.getElementById('modal-title').textContent = unit.name;
         document.getElementById('modal-sub').textContent =
             `${unit.type} ｜ 現在Pow: ${unit.currentPower} (元${unit.power}) ｜ 打点: ${unit.damage} ｜ ${unit.rested ? 'レスト' : 'スタンド'}`;
-        document.getElementById('modal-effect').textContent = unit.effect || '（効果テキストなし）';
+        document.getElementById('modal-effect').innerHTML = unit.effect
+            ? TCG.CardDB.parseColorTags(unit.effect)
+            : '（効果テキストなし）';
 
         const actions = document.getElementById('modal-actions');
         actions.innerHTML = '';
@@ -1040,6 +1076,7 @@
         } else {
             document.getElementById('modal-sub').textContent =
                 `${unit.type} ｜ 現在Pow: ${unit.currentPower} (元${unit.power}) ｜ 打点: ${unit.damage} ｜ ${unit.rested ? 'レスト' : 'スタンド'}`;
+            showCardPreview(unit, true);
             renderAll();
             syncStateToOpponent(`「${unit.name}」のパワー変動（${diff > 0 ? '+' + diff : diff} → 現在 ${unit.currentPower}）`);
         }
@@ -1060,8 +1097,11 @@
         } else {
             list.forEach((c, idx) => {
                 const label = `${c.name}（${c.type} / コスト${c.cost}）`;
-                addModalBtn(actions, label, 'btn-gray', () => {
-                    if (side !== 'me') return;
+                const btn = addModalBtn(actions, label, 'btn-gray', () => {
+                    if (side !== 'me') {
+                        showCardPreview(c, false);
+                        return;
+                    }
                     if (confirm(`「${c.name}」を墓地から手札へ回収しますか？`)) {
                         const card = myState.graveyard.splice(idx, 1)[0];
                         if (myState.hand.length >= TCG.CONFIG.RULES.MAX_HAND_SIZE) {
@@ -1075,6 +1115,7 @@
                         }
                     }
                 });
+                btn.onmouseenter = () => showCardPreview(c, false);
             });
         }
         addModalBtn(actions, '閉じる', '', window.closeModal);
@@ -1166,7 +1207,7 @@
                     roomState.oppReady = false;
                     const ruleLabel = roomState.ruleMode === 'simple' ? '簡易テスト(20枚/ライフ10)' : '通常(40枚/ライフ20)';
                     const orderLabel = roomState.firstOrderMode === 'random' ? '自動ランダム' : (roomState.firstOrderMode === 'host' ? 'ホスト先攻' : 'ゲスト先攻');
-                    addRoomChat('sys', `ホストがルールを変更しました：${ruleLabel} ／ 先攻決定: ${orderLabel}（確認のため準備完了をリセットしました）`);
+                    addRoomChat('sys', `ホストがルールを変更しました：${ruleLabel} ／ 先攻決定: ${orderLabel}（準備完了をリセット）`);
                     renderRoomView();
                 }
                 break;
@@ -1187,7 +1228,6 @@
             }
 
             case 'MATCH_END':
-                // 相手が勝った＝自分の敗北、相手が負けた＝自分の勝利
                 triggerMatchEnd(!msg.senderWon, msg.reason || '試合が終了しました。', false);
                 break;
 
@@ -1215,7 +1255,7 @@
             case 'DIRECT_ATTACK':
                 pendingDamageAmount = msg.damage;
                 document.getElementById('damage-alert-text').textContent =
-                    `⚔️ 相手の「${msg.attacker}」から直接攻撃！（打点: ${msg.damage}）バースト等の処理後に適用してください`;
+                    `⚔️ 相手の「${msg.attacker}」から直接攻撃！（打点: ${msg.damage}）バースト処理後に適用してください`;
                 document.getElementById('btnApplyDamage').onclick = () => {
                     window.changeLife(-pendingDamageAmount);
                     window.dismissDamageAlert();
@@ -1232,13 +1272,13 @@
     // ===== 描画処理 =====
     function renderAll() {
         document.getElementById('my-name-label').textContent = myState.name + (myState.isFirstPlayer ? '（先攻）' : '（後攻）');
-        document.getElementById('my-turn-info').textContent = `Turn ${myState.turn}`;
+        document.getElementById('my-turn-info').textContent = `T${myState.turn}`;
         document.getElementById('my-life').textContent = myState.life;
         document.getElementById('my-deck-count').textContent = myState.deck.length;
         document.getElementById('my-hand-count').textContent = myState.hand.length;
         document.getElementById('my-grave-count').textContent = myState.graveyard.length;
         document.getElementById('my-field-count').textContent = `${myState.field.length} / 7`;
-        document.getElementById('dye-status-text').textContent = myState.dyedThisTurn ? '今ターンのEN染め：使用済' : '今ターンのEN染め：未使用';
+        document.getElementById('dye-status-text').textContent = myState.dyedThisTurn ? 'EN染め：使用済' : 'EN染め：未使用';
 
         const fieldGrid = document.getElementById('my-field-grid');
         fieldGrid.innerHTML = '';
@@ -1249,7 +1289,7 @@
         const enContainer = document.getElementById('my-en-slots');
         enContainer.innerHTML = '';
         const standEnCount = myState.en.filter(e => !e.rested).length;
-        document.getElementById('my-en-summary').textContent = `残 ${standEnCount} / 計 ${myState.en.length}`;
+        document.getElementById('my-en-summary').textContent = `${standEnCount}/${myState.en.length}`;
         myState.en.forEach((slot, idx) => {
             const el = document.createElement('div');
             el.className = `en-slot en-${slot.color} ${slot.rested ? 'rested' : ''} ${(pendingDyeHandIndex !== null && slot.color === '無色') ? 'dye-target' : ''}`;
@@ -1265,12 +1305,13 @@
             const div = document.createElement('div');
             div.className = `hand-card c-${c.mainColor}`;
             div.onclick = () => openHandModal(idx);
+            div.onmouseenter = () => showCardPreview(c, false);
             div.innerHTML = `
                 <div class="hand-cost-row">
                     <span class="cost-badge">${c.cost} ${TCG.escapeHtml(c.colorRaw)}</span>
-                    <span style="color:#9ca3af;">${c.isSpell ? 'スペル' : 'サモン'}</span>
+                    <span style="color:#94a3b8;">${c.isSpell ? 'スペル' : 'サモン'}</span>
                 </div>
-                <div class="card-title" style="margin-top:2px;">${TCG.escapeHtml(c.name)}</div>
+                <div class="card-title">${TCG.escapeHtml(c.name)}</div>
                 ${!c.isSpell ? `<div class="card-stats-mini"><span class="pow-val">P:${c.power}</span><span class="dmg-val">打:${c.damage}</span></div>` : '<div class="card-meta">魔法・効果</div>'}
             `;
             handList.appendChild(div);
@@ -1282,7 +1323,7 @@
     function renderOpponent() {
         if (!oppState) return;
         document.getElementById('opp-name').textContent = oppState.name + (oppState.isFirstPlayer ? '（先攻）' : '（後攻）');
-        document.getElementById('opp-turn-badge').textContent = `Turn ${oppState.turn}`;
+        document.getElementById('opp-turn-badge').textContent = `T${oppState.turn}`;
         document.getElementById('opp-life').textContent = oppState.life;
         document.getElementById('opp-deck-count').textContent = oppState.deckCount;
         document.getElementById('opp-hand-count').textContent = oppState.handCount;
@@ -1298,7 +1339,7 @@
         const oppEn = document.getElementById('opp-en-slots');
         oppEn.innerHTML = '';
         const standCount = oppState.en.filter(e => !e.rested).length;
-        document.getElementById('opp-en-summary').textContent = `残 ${standCount} / 計 ${oppState.en.length}`;
+        document.getElementById('opp-en-summary').textContent = `${standCount}/${oppState.en.length}`;
         oppState.en.forEach(slot => {
             const el = document.createElement('div');
             el.className = `en-slot en-${slot.color} ${slot.rested ? 'rested' : ''}`;
@@ -1311,6 +1352,7 @@
         const div = document.createElement('div');
         div.className = `board-card c-${u.mainColor} ${u.rested ? 'rested' : ''} ${u.summonedThisTurn ? 'sick' : ''}`;
         div.onclick = onClick;
+        div.onmouseenter = () => showCardPreview(u, true);
         div.innerHTML = `
             <div>
                 <div class="card-title">${TCG.escapeHtml(u.name)}</div>
@@ -1332,6 +1374,7 @@
         b.disabled = disabled;
         b.onclick = onClick;
         parent.appendChild(b);
+        return b;
     }
 
     window.closeModal = function() {
