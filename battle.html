@@ -3,10 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>オリジナルTCG オンライン対戦盤面 v2.2</title>
+    <title>オリジナルTCG オンライン対戦盤面 v2.3</title>
     <!-- PeerJS (非同期読み込みにしてデッキ読込をブロックしない) -->
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" async></script>
-    <link rel="stylesheet" href="css/battle.css?v=6.2">
+    <link rel="stylesheet" href="css/battle.css?v=6.3">
 </head>
 <body>
 
@@ -300,31 +300,50 @@
         </div>
     </div>
 
-    <!-- 右サイドバー：上＝カード拡大詳細 ／ 下＝ログ＆チャット -->
-    <aside class="battle-sidebar">
-        <!-- カード拡大プレビュー -->
-        <div class="card-preview-panel">
-            <div class="sidebar-header">
-                <span>🔍 カード拡大詳細</span>
-                <span id="preview-badge" class="preview-type-badge"></span>
-            </div>
-            <div id="card-preview-body" class="card-preview-body">
-                <div class="preview-placeholder">
-                    盤面や手札のカードにカーソルを合わせると、効果テキストとステータスがここに拡大表示されます。
-                </div>
-            </div>
+    <!-- 右サイドバー：上＝カード拡大詳細 ／ 下＝折りたたみ可能なログ＆チャット -->
+    <aside class="battle-sidebar" id="battle-sidebar">
+        <!-- サイドバー全体を畳んだ時の縦タブ -->
+        <div class="sidebar-collapsed-strip" id="sidebar-collapsed-strip" onclick="toggleSidebar()" title="詳細・ログパネルを開く">
+            <span class="strip-arrow">◀</span>
+            <span class="strip-label">詳細・ログ</span>
+            <span id="sidebar-unread-badge" class="unread-badge" style="display:none;">0</span>
         </div>
 
-        <!-- バトルログ＆チャット -->
-        <div class="log-panel">
-            <div class="sidebar-header">
-                <span>📜 ログ＆チャット</span>
-                <span id="room-label" class="room-label-mini"></span>
+        <!-- サイドバー展開時の本体 -->
+        <div class="sidebar-content" id="sidebar-content">
+            <!-- カード拡大プレビュー -->
+            <div class="card-preview-panel" id="card-preview-panel">
+                <div class="sidebar-header">
+                    <span>🔍 カード拡大詳細</span>
+                    <div class="sidebar-header-right">
+                        <span id="preview-badge" class="preview-type-badge"></span>
+                        <button class="btn-gray btn-xs" onclick="toggleSidebar()" title="右パネルを端へ畳む">▶</button>
+                    </div>
+                </div>
+                <div id="card-preview-body" class="card-preview-body">
+                    <div class="preview-placeholder">
+                        盤面や手札のカードにカーソルを合わせると、効果テキストとステータスがここに拡大表示されます。
+                    </div>
+                </div>
             </div>
-            <div class="log-list" id="log-list"></div>
-            <div class="chat-box">
-                <input type="text" id="chatInput" placeholder="メッセージ・効果宣言..." onkeyup="if(event.key==='Enter') sendChat()">
-                <button class="btn-sm" onclick="sendChat()">送信</button>
+
+            <!-- バトルログ＆チャット（折りたたみ可能） -->
+            <div class="log-panel" id="log-panel">
+                <div class="sidebar-header log-header-clickable" onclick="toggleLogPanel()" title="クリックでログ＆チャットを開閉">
+                    <div class="sidebar-header-left">
+                        <span>📜 ログ＆チャット</span>
+                        <span id="log-unread-badge" class="unread-badge" style="display:none;">0</span>
+                    </div>
+                    <div class="sidebar-header-right">
+                        <span id="room-label" class="room-label-mini"></span>
+                        <button class="btn-gray btn-xs" id="btnToggleLog" type="button">▼ 畳む</button>
+                    </div>
+                </div>
+                <div class="log-list" id="log-list"></div>
+                <div class="chat-box">
+                    <input type="text" id="chatInput" placeholder="メッセージ・効果宣言..." onkeyup="if(event.key==='Enter') sendChat()">
+                    <button class="btn-sm" onclick="sendChat()">送信</button>
+                </div>
             </div>
         </div>
     </aside>
@@ -363,10 +382,10 @@
 </div>
 
 <!-- 共通JS＋対戦JS -->
-<script src="js/config.js?v=6.2"></script>
-<script src="js/card-db.js?v=6.2"></script>
-<script src="js/deck-storage.js?v=6.2"></script>
-<script src="js/battle-net.js?v=6.2"></script>
-<script src="js/battle-core.js?v=6.2"></script>
+<script src="js/config.js?v=6.3"></script>
+<script src="js/card-db.js?v=6.3"></script>
+<script src="js/deck-storage.js?v=6.3"></script>
+<script src="js/battle-net.js?v=6.3"></script>
+<script src="js/battle-core.js?v=6.3"></script>
 </body>
 </html>
