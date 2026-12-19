@@ -13,6 +13,7 @@ TCG.BattleNet = {
     onStatusChange: null,
     onLog: null,
     onConnected: null,
+    onDisconnected: null,
     onMessage: null,
 
     // 日本語の合言葉でもPeerJSでエラーにならない安全な英数字IDへ変換
@@ -20,6 +21,10 @@ TCG.BattleNet = {
         const bytes = new TextEncoder().encode(passphrase.trim());
         const hex = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
         return 'tcg-zemi-v1-' + hex;
+    },
+
+    isConnected() {
+        return this.mode === 'peerjs' && !!(this.conn && this.conn.open);
     },
 
     connectPeerJS(role, passphrase, onReady, onError) {
@@ -37,27 +42,41 @@ TCG.BattleNet = {
         if (role === 'host') {
             this.peer = new Peer(hostId);
             this.peer.on('open', () => {
-                if (this.onStatusChange) this.onStatusChange('待機中（ホスト）', '');
+                if (this.onStatusChange) this.onStatusChange('準備部屋（待機中）', '');
                 onReady(true);
             });
             this.peer.on('connection', (conn) => {
+                // 既に別の相手と接続中なら弾く
+                if (this.conn && this.conn.open) {
+                    conn.on('open', () => {
+                        conn.send({ type: 'ROOM_FULL' });
+                        setTimeout(() => conn.close(), 200);
+                    });
+                    return;
+                }
                 this._setupConn(conn);
             });
             this.peer.on('error', (err) => {
                 if (err.type === 'unavailable-id') {
-                    onError('その合言葉のルームはすでに使われています。別の合言葉にするか「参加」を選んでください。');
+                    onError('その合言葉の部屋はすでに使われています。別の合言葉にするか「参加」を選んでください。');
                 } else {
                     onError('接続エラー: ' + err.type);
                 }
             });
         } else {
             this.peer = new Peer();
+            let opened = false;
             this.peer.on('open', () => {
                 const conn = this.peer.connect(hostId, { reliable: true });
-                this._setupConn(conn, onReady);
+                this._setupConn(conn, () => {
+                    opened = true;
+                    onReady(false);
+                });
             });
             this.peer.on('error', (err) => {
-                onError('接続エラー（ホストが待機していない可能性があります）: ' + err.type);
+                if (!opened) {
+                    onError('接続エラー（ホストが部屋を立てていない可能性があります）: ' + err.type);
+                }
             });
         }
     },
@@ -74,8 +93,14 @@ TCG.BattleNet = {
             if (this.onMessage) this.onMessage(msg);
         });
         conn.on('close', () => {
-            if (this.onStatusChange) this.onStatusChange('切断されました', '');
+            if (this.conn === conn) {
+                this.conn = null;
+            }
+            if (this.onStatusChange) {
+                this.onStatusChange(this.role === 'host' ? '準備部屋（相手待ち）' : '切断されました', '');
+            }
             if (this.onLog) this.onLog('sys', '対戦相手との接続が切れました。');
+            if (this.onDisconnected) this.onDisconnected();
         });
     },
 
@@ -95,5 +120,8 @@ TCG.BattleNet = {
             try { this.peer.destroy(); } catch (e) {}
             this.peer = null;
         }
+        this.role = null;
+        this.roomName = '';
+        this.mode = 'solo';
     }
 };

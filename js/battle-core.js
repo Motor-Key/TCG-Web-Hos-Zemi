@@ -1,13 +1,32 @@
 // ==========================================
-// 対戦盤面ロジック・UI描画（battle.html用）
+// 対戦盤面・準備部屋・先攻後攻自動進行（battle.html用）
 // ==========================================
 (function() {
     let activeDeckNames = [];
+    let activeDeckLabel = '未選択';
+    let currentView = 'lobby'; // 'lobby' | 'room' | 'battle'
+
+    // 準備部屋の状態
+    let roomState = {
+        ruleMode: 'normal',       // 'normal' | 'simple'
+        firstOrderMode: 'random', // 'random' | 'host' | 'guest'
+        myReady: false,
+        oppConnected: false,
+        oppName: '',
+        oppDeckName: '',
+        oppDeckCount: 0,
+        oppReady: false,
+        matchLaunching: false
+    };
+
+    // バトル盤面の状態
     let myState = createInitialState();
     let oppState = null;
+    let matchEnded = false;
 
     let pendingDyeHandIndex = null;
     let pendingDamageAmount = 0;
+    let bannerTimer = null;
 
     function createInitialState() {
         return {
@@ -24,13 +43,43 @@
         };
     }
 
-    // 通信イベントの接続
+    // ===== 通信イベントの接続 =====
     TCG.BattleNet.onStatusChange = (text, cls) => setConnBadge(text, cls);
-    TCG.BattleNet.onLog = (kind, text) => addLog(kind, text);
+    TCG.BattleNet.onLog = (kind, text) => {
+        if (currentView === 'battle') addLog(kind, text);
+        addRoomChat(kind, text);
+    };
     TCG.BattleNet.onConnected = () => {
-        TCG.BattleNet.send({ type: 'SYNC_STATE', state: getPublicState() });
+        roomState.oppConnected = true;
+        roomState.matchLaunching = false;
+        sendRoomHello();
+        renderRoomView();
+    };
+    TCG.BattleNet.onDisconnected = () => {
+        roomState.oppConnected = false;
+        roomState.oppReady = false;
+        roomState.oppName = '';
+        roomState.oppDeckName = '';
+        roomState.oppDeckCount = 0;
+        roomState.matchLaunching = false;
+        if (currentView === 'room') {
+            roomState.myReady = false;
+            renderRoomView();
+        }
+        if (TCG.BattleNet.role === 'guest' && currentView !== 'lobby') {
+            addRoomChat('sys', 'ホストとの接続が切れました。退室して入り直してください。');
+        }
     };
     TCG.BattleNet.onMessage = (msg) => handleIncomingMessage(msg);
+
+    // ===== 画面切り替え =====
+    function switchScreen(viewName) {
+        currentView = viewName;
+        document.getElementById('lobby-screen').style.display = (viewName === 'lobby') ? 'block' : 'none';
+        document.getElementById('room-screen').style.display = (viewName === 'room') ? 'block' : 'none';
+        document.getElementById('battle-screen').style.display = (viewName === 'battle') ? 'flex' : 'none';
+        window.scrollTo({ top: 0 });
+    }
 
     // ===== 初期化：カードDB＆保存デッキ一覧の読み込み =====
     async function initBattleApp() {
@@ -39,7 +88,7 @@
 
         try {
             await TCG.CardDB.loadCards();
-            refreshLobbyDeckSelect();
+            refreshDeckSelects();
 
             const activeDeck = TCG.DeckStorage.getActiveDeck();
             const validCount = activeDeck.cards.filter(n => TCG.CardDB.map[n]).length;
@@ -54,55 +103,70 @@
         }
     }
 
-    function refreshLobbyDeckSelect() {
-        const select = document.getElementById('lobbyDeckSelect');
-        if (!select) return;
-
+    function refreshDeckSelects() {
         const decks = TCG.DeckStorage.getAllDecks();
         const active = TCG.DeckStorage.getActiveDeck();
 
-        select.innerHTML = '';
-        decks.forEach(d => {
-            const validCount = d.cards.filter(n => TCG.CardDB.map[n]).length;
-            const opt = document.createElement('option');
-            opt.value = d.id;
-            opt.textContent = `${d.name} (${validCount}枚)`;
-            if (d.id === active.id) opt.selected = true;
-            select.appendChild(opt);
+        ['lobbyDeckSelect', 'roomDeckSelect'].forEach(selId => {
+            const select = document.getElementById(selId);
+            if (!select) return;
+            select.innerHTML = '';
+            decks.forEach(d => {
+                const validCount = d.cards.filter(n => TCG.CardDB.map[n]).length;
+                const opt = document.createElement('option');
+                opt.value = d.id;
+                opt.textContent = `${d.name} (${validCount}枚)`;
+                if (d.id === active.id) opt.selected = true;
+                select.appendChild(opt);
+            });
         });
 
-        applySelectedLobbyDeck();
+        applySelectedDeck(true);
     }
 
-    window.onLobbyDeckChange = function() {
-        const select = document.getElementById('lobbyDeckSelect');
+    window.onDeckSelectChange = function(source) {
+        const selectId = source === 'room' ? 'roomDeckSelect' : 'lobbyDeckSelect';
+        const select = document.getElementById(selectId);
         if (!select) return;
         TCG.DeckStorage.setActiveDeck(select.value);
-        applySelectedLobbyDeck();
+
+        // もう片方のプルダウンも同期
+        const otherId = source === 'room' ? 'lobbyDeckSelect' : 'roomDeckSelect';
+        const other = document.getElementById(otherId);
+        if (other) other.value = select.value;
+
+        applySelectedDeck(source === 'lobby');
+
+        if (currentView === 'room') {
+            roomState.myReady = false;
+            sendRoomUpdate();
+            renderRoomView();
+        }
     };
 
-    function applySelectedLobbyDeck() {
+    function applySelectedDeck(autoAdjustRule) {
         const active = TCG.DeckStorage.getActiveDeck();
         activeDeckNames = active.cards.filter(n => TCG.CardDB.map[n]);
+        activeDeckLabel = active.name;
 
-        // 20枚デッキなら簡易ルール、40枚デッキなら通常ルールに自動合わせ
-        const ruleSelect = document.getElementById('ruleMode');
-        if (ruleSelect) {
-            if (activeDeckNames.length === TCG.CONFIG.RULES.SIMPLE_DECK_CARDS) {
-                ruleSelect.value = 'simple';
-            } else if (activeDeckNames.length === TCG.CONFIG.RULES.MAX_DECK_CARDS) {
-                ruleSelect.value = 'normal';
+        if (autoAdjustRule) {
+            const ruleSelect = document.getElementById('ruleMode');
+            if (ruleSelect) {
+                if (activeDeckNames.length === TCG.CONFIG.RULES.SIMPLE_DECK_CARDS) {
+                    ruleSelect.value = 'simple';
+                } else if (activeDeckNames.length === TCG.CONFIG.RULES.MAX_DECK_CARDS) {
+                    ruleSelect.value = 'normal';
+                }
             }
         }
 
         const infoEl = document.getElementById('deck-load-info');
         if (infoEl && TCG.CardDB.loaded) {
-            infoEl.innerHTML = `✅ カードDB <strong>${TCG.CardDB.list.length}種</strong> ／ 選択中「<strong>${TCG.escapeHtml(active.name)}</strong>」: <strong>${activeDeckNames.length}枚</strong>`;
+            infoEl.innerHTML = `✅ カードDB <strong>${TCG.CardDB.list.length}種</strong> ／ 選択中「<strong>${TCG.escapeHtml(activeDeckLabel)}</strong>」: <strong>${activeDeckNames.length}枚</strong>`;
         }
     }
 
-    // ロビーから直接デッキコードを読み込む（シークレットブラウザ検証に便利）
-    window.importDeckCodeInLobby = function() {
+    window.importDeckCodeInBattle = function() {
         const code = prompt('デッキコード（TCGDECK1:...）を貼り付けてください');
         if (code === null || !code.trim()) return;
         const res = TCG.DeckStorage.importDeckCode(code);
@@ -110,7 +174,12 @@
             alert(res.message);
             return;
         }
-        refreshLobbyDeckSelect();
+        refreshDeckSelects();
+        if (currentView === 'room') {
+            roomState.myReady = false;
+            sendRoomUpdate();
+            renderRoomView();
+        }
         alert(`デッキ「${res.deck.name}」（${res.deck.cards.length}枚）を読み込み、選択状態にしました！`);
     };
 
@@ -119,9 +188,11 @@
             alert('カードデータがまだ読み込まれていません。');
             return;
         }
-        const targetCount = document.getElementById('ruleMode').value === 'simple'
+        const mode = (currentView === 'room') ? roomState.ruleMode : document.getElementById('ruleMode').value;
+        const targetCount = mode === 'simple'
             ? TCG.CONFIG.RULES.SIMPLE_DECK_CARDS
             : TCG.CONFIG.RULES.MAX_DECK_CARDS;
+
         activeDeckNames = [];
         let idx = 0;
         while (activeDeckNames.length < targetCount) {
@@ -129,22 +200,47 @@
             activeDeckNames.push(card.name);
             idx++;
         }
+        activeDeckLabel = `テスト用仮デッキ`;
+
         document.getElementById('deck-load-info').innerHTML = `🧪 テスト用仮デッキ（<strong>${activeDeckNames.length}枚</strong>）をセットしました！`;
+
+        if (currentView === 'room') {
+            roomState.myReady = false;
+            sendRoomUpdate();
+            renderRoomView();
+        }
     };
 
-    // ===== ルーム開始・1人回し開始 =====
+    // ===== 1人回し開始（先攻後攻自動決定＋開幕シーケンス） =====
     window.startSoloMode = function() {
         if (!ensureDeckReady()) return;
+        TCG.BattleNet.disconnect();
         TCG.BattleNet.mode = 'solo';
-        enterBattleScreen();
-        setConnBadge('1人回しモード', 'solo');
+
+        const ruleMode = document.getElementById('ruleMode').value;
+        const orderMode = document.getElementById('soloOrderMode').value;
+        let isFirst = true;
+        if (orderMode === 'random') {
+            isFirst = Math.random() < 0.5;
+        } else {
+            isFirst = (orderMode === 'first');
+        }
+
         document.getElementById('opponent-area').style.display = 'none';
+        document.getElementById('btnSurrender').style.display = 'none';
+        document.getElementById('btnBackToRoom').textContent = '🏠 ロビーへ戻る';
         document.getElementById('room-label').textContent = 'SOLO';
-        addLog('sys', '1人回しモードを開始しました。');
+        setConnBadge('1人回しモード', 'solo');
+
+        launchMatch({
+            ruleMode: ruleMode,
+            myIsFirst: isFirst,
+            isSolo: true
+        });
     };
 
+    // ===== オンライン準備部屋の作成・参加 =====
     window.startRoom = function(role) {
-        if (!ensureDeckReady()) return;
         const pass = document.getElementById('roomPassphrase').value.trim();
         if (!pass) {
             alert('合言葉を入力してください！');
@@ -152,17 +248,29 @@
         }
         document.getElementById('btnHost').disabled = true;
         document.getElementById('btnJoin').disabled = true;
-        updateLobbyMsg(role === 'host' ? `ルーム「${pass}」を作成中...` : `ルーム「${pass}」へ接続中...`);
+        updateLobbyMsg(role === 'host' ? `準備部屋「${pass}」を作成中...` : `準備部屋「${pass}」へ接続中...`);
+
+        // 部屋状態初期化
+        roomState = {
+            ruleMode: document.getElementById('ruleMode').value,
+            firstOrderMode: 'random',
+            myReady: false,
+            oppConnected: false,
+            oppName: '',
+            oppDeckName: '',
+            oppDeckCount: 0,
+            oppReady: false,
+            matchLaunching: false
+        };
 
         TCG.BattleNet.connectPeerJS(
             role,
             pass,
             (isHost) => {
-                enterBattleScreen();
-                document.getElementById('room-label').textContent = `合言葉: ${pass}`;
-                if (isHost) {
-                    addLog('sys', `合言葉「${pass}」で待機中。相手が同じ合言葉で「参加」を押すと合流します。`);
-                }
+                document.getElementById('btnHost').disabled = false;
+                document.getElementById('btnJoin').disabled = false;
+                updateLobbyMsg('');
+                enterRoomScreen(pass, isHost);
             },
             (errMsg) => {
                 updateLobbyMsg('❌ ' + errMsg);
@@ -172,9 +280,376 @@
         );
     };
 
+    function enterRoomScreen(pass, isHost) {
+        document.getElementById('room-pass-display').textContent = pass;
+        document.getElementById('room-chat-log').innerHTML = '';
+
+        // ルール設定はホストのみ編集可能
+        document.getElementById('roomRuleMode').disabled = !isHost;
+        document.getElementById('roomOrderMode').disabled = !isHost;
+        document.getElementById('room-settings-note').textContent = isHost
+            ? '（変更すると相手にも自動同期されます）'
+            : '（ホスト側で設定・変更されます）';
+
+        switchScreen('room');
+        renderRoomView();
+
+        if (isHost) {
+            addRoomChat('sys', `合言葉「${pass}」で準備部屋を作成しました。相手の参加を待っています...`);
+        } else {
+            addRoomChat('sys', `合言葉「${pass}」の準備部屋に参加しました！`);
+        }
+    }
+
+    function renderRoomView() {
+        const isHost = TCG.BattleNet.role === 'host';
+        const myName = document.getElementById('playerName').value.trim() || 'プレイヤー';
+
+        // 自分側カード
+        document.getElementById('room-me-role').textContent = isHost ? 'ホスト（自分）' : 'ゲスト（自分）';
+        document.getElementById('room-me-name').textContent = myName;
+        document.getElementById('room-me-deck').textContent = `使用デッキ: ${activeDeckLabel}（${activeDeckNames.length}枚）`;
+        const meReadyEl = document.getElementById('room-me-ready');
+        meReadyEl.textContent = roomState.myReady ? 'READY!' : '準備中';
+        meReadyEl.className = 'ready-badge ' + (roomState.myReady ? 'ready' : 'waiting');
+        document.getElementById('room-card-me').classList.toggle('is-ready', roomState.myReady);
+
+        // 相手側カード
+        document.getElementById('room-opp-role').textContent = isHost ? 'ゲスト（相手）' : 'ホスト（相手）';
+        const oppReadyEl = document.getElementById('room-opp-ready');
+        if (roomState.oppConnected) {
+            document.getElementById('room-opp-name').textContent = roomState.oppName || '対戦相手';
+            document.getElementById('room-opp-deck').textContent = `使用デッキ: ${roomState.oppDeckName || '未選択'}（${roomState.oppDeckCount}枚）`;
+            oppReadyEl.textContent = roomState.oppReady ? 'READY!' : '準備中';
+            oppReadyEl.className = 'ready-badge ' + (roomState.oppReady ? 'ready' : 'waiting');
+            document.getElementById('room-card-opp').classList.toggle('is-ready', roomState.oppReady);
+        } else {
+            document.getElementById('room-opp-name').textContent = '対戦相手を待っています...';
+            document.getElementById('room-opp-deck').textContent = '同じ合言葉で「参加」すると合流します';
+            oppReadyEl.textContent = '未接続';
+            oppReadyEl.className = 'ready-badge offline';
+            document.getElementById('room-card-opp').classList.remove('is-ready');
+        }
+
+        // 設定プルダウンの同期表示
+        document.getElementById('roomRuleMode').value = roomState.ruleMode;
+        document.getElementById('roomOrderMode').value = roomState.firstOrderMode;
+
+        // デッキ枚数チェックの注意表示
+        const requiredCount = roomState.ruleMode === 'simple'
+            ? TCG.CONFIG.RULES.SIMPLE_DECK_CARDS
+            : TCG.CONFIG.RULES.MAX_DECK_CARDS;
+        const warnEl = document.getElementById('room-deck-warning');
+        if (activeDeckNames.length === 0) {
+            warnEl.textContent = '⚠️ デッキが空です。デッキを選択するか「仮デッキ生成」を押してください。';
+        } else if (activeDeckNames.length !== requiredCount) {
+            warnEl.textContent = `ℹ️ 現在のルール推奨枚数は${requiredCount}枚です（選択中: ${activeDeckNames.length}枚／そのままテスト開始も可）。`;
+        } else {
+            warnEl.textContent = '';
+        }
+
+        // 準備完了ボタン
+        const btnReady = document.getElementById('btnToggleReady');
+        if (roomState.myReady) {
+            btnReady.textContent = '⏳ 準備完了を解除する';
+            btnReady.className = 'btn-warn room-ready-btn';
+        } else {
+            btnReady.textContent = '✅ 準備完了にする';
+            btnReady.className = 'btn-green room-ready-btn';
+        }
+
+        // 開始ヒント
+        const hintEl = document.getElementById('room-start-hint');
+        if (!roomState.oppConnected) {
+            hintEl.textContent = '相手の入室を待っています（先に準備完了にしておくこともできます）。';
+        } else if (roomState.myReady && roomState.oppReady) {
+            hintEl.textContent = '⚔️ 両プレイヤー準備完了！先攻・後攻を決定して対戦を開始します...';
+        } else if (roomState.myReady) {
+            hintEl.textContent = '相手の「準備完了」を待っています...';
+        } else if (roomState.oppReady) {
+            hintEl.textContent = '相手は準備完了です！「準備完了にする」を押すと自動で対戦が始まります。';
+        } else {
+            hintEl.textContent = '両プレイヤーが「準備完了」になると、先攻・後攻を自動決定して対戦が始まります。';
+        }
+    }
+
+    window.toggleMyReady = function() {
+        if (!roomState.myReady) {
+            if (!ensureDeckReady()) return;
+        }
+        roomState.myReady = !roomState.myReady;
+        sendRoomUpdate();
+        renderRoomView();
+        checkAutoStartMatch();
+    };
+
+    window.onHostSettingsChange = function() {
+        if (TCG.BattleNet.role !== 'host') return;
+        roomState.ruleMode = document.getElementById('roomRuleMode').value;
+        roomState.firstOrderMode = document.getElementById('roomOrderMode').value;
+        // ルール変更時は誤開始防止のためお互いの準備状態をリセット
+        roomState.myReady = false;
+        roomState.oppReady = false;
+
+        TCG.BattleNet.send({
+            type: 'ROOM_SETTINGS',
+            ruleMode: roomState.ruleMode,
+            firstOrderMode: roomState.firstOrderMode
+        });
+        const ruleLabel = roomState.ruleMode === 'simple' ? '簡易テスト(20枚/ライフ10)' : '通常(40枚/ライフ20)';
+        const orderLabel = roomState.firstOrderMode === 'random' ? '自動ランダム' : (roomState.firstOrderMode === 'host' ? 'ホスト先攻' : 'ゲスト先攻');
+        addRoomChat('sys', `ルールを変更しました：${ruleLabel} ／ 先攻決定: ${orderLabel}`);
+        renderRoomView();
+    };
+
+    function sendRoomHello() {
+        const myName = document.getElementById('playerName').value.trim() || 'プレイヤー';
+        const payload = {
+            type: 'ROOM_HELLO',
+            name: myName,
+            deckName: activeDeckLabel,
+            deckCount: activeDeckNames.length,
+            ready: roomState.myReady
+        };
+        if (TCG.BattleNet.role === 'host') {
+            payload.ruleMode = roomState.ruleMode;
+            payload.firstOrderMode = roomState.firstOrderMode;
+        }
+        TCG.BattleNet.send(payload);
+    }
+
+    function sendRoomUpdate() {
+        const myName = document.getElementById('playerName').value.trim() || 'プレイヤー';
+        TCG.BattleNet.send({
+            type: 'ROOM_UPDATE',
+            name: myName,
+            deckName: activeDeckLabel,
+            deckCount: activeDeckNames.length,
+            ready: roomState.myReady
+        });
+    }
+
+    // 両者Readyになったらホストが自動で先攻・後攻を決めて試合開始を発行
+    function checkAutoStartMatch() {
+        if (TCG.BattleNet.role !== 'host') return;
+        if (!roomState.oppConnected || !roomState.myReady || !roomState.oppReady) return;
+        if (roomState.matchLaunching) return;
+
+        roomState.matchLaunching = true;
+        let hostIsFirst = true;
+        if (roomState.firstOrderMode === 'random') {
+            hostIsFirst = Math.random() < 0.5;
+        } else {
+            hostIsFirst = (roomState.firstOrderMode === 'host');
+        }
+
+        const payload = {
+            type: 'START_MATCH',
+            ruleMode: roomState.ruleMode,
+            firstOrderMode: roomState.firstOrderMode,
+            hostIsFirst: hostIsFirst
+        };
+
+        TCG.BattleNet.send(payload);
+        addRoomChat('sys', `⚔️ 対戦開始！先攻は【${hostIsFirst ? 'ホスト' : 'ゲスト'}】に決定しました！`);
+
+        setTimeout(() => {
+            launchMatch({
+                ruleMode: payload.ruleMode,
+                myIsFirst: hostIsFirst,
+                isSolo: false
+            });
+        }, 350);
+    }
+
+    window.copyRoomPassphrase = async function() {
+        const pass = TCG.BattleNet.roomName;
+        if (!pass) return;
+        try {
+            await navigator.clipboard.writeText(pass);
+            addRoomChat('sys', `合言葉「${pass}」をコピーしました。`);
+        } catch (e) {
+            alert(`合言葉: ${pass}`);
+        }
+    };
+
+    window.sendRoomChat = function() {
+        const input = document.getElementById('roomChatInput');
+        const text = input.value.trim();
+        if (!text) return;
+        input.value = '';
+        const myName = document.getElementById('playerName').value.trim() || 'プレイヤー';
+        addRoomChat('me', `${myName}: ${text}`);
+        TCG.BattleNet.send({ type: 'ROOM_CHAT', text: `${myName}: ${text}` });
+    };
+
+    function addRoomChat(kind, text) {
+        const list = document.getElementById('room-chat-log');
+        if (!list) return;
+        const div = document.createElement('div');
+        div.className = `log-entry ${kind}`;
+        const time = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+        div.textContent = `[${time}] ${text}`;
+        list.appendChild(div);
+        list.scrollTop = list.scrollHeight;
+    }
+
+    window.leaveRoom = function() {
+        if (!confirm('準備部屋から退室して接続を終了しますか？')) return;
+        TCG.BattleNet.disconnect();
+        setConnBadge('待機中', '');
+        switchScreen('lobby');
+    };
+
+    // ===== 試合開始・開幕シーケンス（自動シャッフル・初手・先攻Turn1自動実行） =====
+    function launchMatch({ ruleMode, myIsFirst, isSolo }) {
+        matchEnded = false;
+        roomState.matchLaunching = false;
+        roomState.myReady = false;
+        roomState.oppReady = false;
+        closeResultModal();
+        dismissDamageAlert();
+
+        const cfg = (ruleMode === 'simple') ? TCG.CONFIG.RULES.SIMPLE : TCG.CONFIG.RULES.NORMAL;
+
+        if (!isSolo) {
+            document.getElementById('opponent-area').style.display = 'flex';
+            document.getElementById('btnSurrender').style.display = 'inline-block';
+            document.getElementById('btnBackToRoom').textContent = '🏠 準備部屋へ';
+            document.getElementById('room-label').textContent = `合言葉: ${TCG.BattleNet.roomName}`;
+        }
+
+        document.getElementById('log-list').innerHTML = '';
+        oppState = null;
+
+        // 自分の盤面初期化
+        myState = createInitialState();
+        myState.name = document.getElementById('playerName').value.trim() || 'プレイヤー';
+        myState.life = cfg.life;
+        myState.isFirstPlayer = myIsFirst;
+        myState.deck = shuffleArray(activeDeckNames.map(n => ({ ...TCG.CardDB.map[n] })));
+
+        for (let i = 0; i < cfg.hand && myState.deck.length > 0; i++) {
+            myState.hand.push(myState.deck.pop());
+        }
+
+        switchScreen('battle');
+        window.cancelDyeMode();
+
+        const ruleLabel = (ruleMode === 'simple') ? '簡易テストルール' : '通常ルール';
+        addLog('sys', `⚔️ 対戦開始！（${ruleLabel} ／ あなたは【${myIsFirst ? '先攻' : '後攻'}】です）`);
+        addLog('me', `初期セットアップ完了（ライフ${cfg.life} / 初手${myState.hand.length}枚 / 山札${myState.deck.length}枚）`);
+
+        // 先攻プレイヤーは Turn 1 スタートステップ（無色EN+1・ドローなし）を自動実行してメインステップへ
+        if (myIsFirst) {
+            myState.turn = 1;
+            myState.dyedThisTurn = false;
+            myState.en.push({ color: '無色', rested: false, sourceCard: '' });
+            addLog('sys', '▶ 【先攻 Turn 1】スタートステップ自動実行：無色EN+1（先攻1ターン目のためドローなし）→ メインステップ開始！');
+        } else {
+            addLog('sys', '⏳ 【後攻】先攻プレイヤーの Turn 1 終了を待っています...');
+        }
+
+        renderAll();
+        if (!isSolo) {
+            syncStateToOpponent();
+        }
+
+        showMatchBanner(myIsFirst, ruleLabel);
+    }
+
+    function showMatchBanner(myIsFirst, ruleLabel) {
+        const overlay = document.getElementById('match-banner');
+        document.getElementById('match-banner-sub').textContent = `DUEL START — ${ruleLabel}`;
+        document.getElementById('match-banner-main').textContent = myIsFirst
+            ? '🪙 あなたは【先攻】です！'
+            : '🪙 あなたは【後攻】です！';
+        document.getElementById('match-banner-detail').textContent = myIsFirst
+            ? '初手ドロー ＆ 先攻1ターン目の無色ENチャージを自動完了しました。メインステップから開始します。'
+            : '初手ドローを自動完了しました。先攻プレイヤーのターンから始まります。';
+
+        overlay.classList.add('open');
+        if (bannerTimer) clearTimeout(bannerTimer);
+        bannerTimer = setTimeout(() => {
+            overlay.classList.remove('open');
+        }, 2100);
+    }
+
+    // ===== 試合終了・投了・準備部屋への帰還 =====
+    window.surrenderMatch = function() {
+        if (matchEnded) {
+            window.returnToPrepRoom(false);
+            return;
+        }
+        if (!confirm('投了して試合を終了しますか？')) return;
+        triggerMatchEnd(false, `${myState.name}が投了しました。`, true);
+    };
+
+    function triggerMatchEnd(iWon, reasonText, notifyOpponent) {
+        if (matchEnded) return;
+        matchEnded = true;
+
+        addLog('sys', iWon ? `🏆 勝利！ ${reasonText}` : `💀 敗北... ${reasonText}`);
+        if (notifyOpponent && TCG.BattleNet.isConnected()) {
+            TCG.BattleNet.send({
+                type: 'MATCH_END',
+                senderWon: iWon,
+                reason: reasonText
+            });
+        }
+
+        openResultModal(iWon, reasonText);
+    }
+
+    function openResultModal(iWon, reasonText) {
+        document.getElementById('result-icon').textContent = iWon ? '🏆' : '💀';
+        document.getElementById('result-title').textContent = iWon ? 'VICTORY!' : 'DEFEAT...';
+        document.getElementById('result-title').style.color = iWon ? '#34d399' : '#f87171';
+        document.getElementById('result-reason').textContent = reasonText;
+
+        const returnBtn = document.getElementById('btnResultReturnRoom');
+        returnBtn.textContent = (TCG.BattleNet.mode === 'solo')
+            ? '🏠 ロビーへ戻る'
+            : '🏠 準備部屋へ戻る（そのまま再戦）';
+
+        document.getElementById('result-modal').classList.add('open');
+    }
+
+    window.closeResultModal = function() {
+        document.getElementById('result-modal').classList.remove('open');
+    };
+
+    window.returnToPrepRoom = function(askConfirm) {
+        if (TCG.BattleNet.mode === 'solo') {
+            if (askConfirm && !confirm('1人回しを終了してロビーへ戻りますか？')) return;
+            closeResultModal();
+            setConnBadge('待機中', '');
+            switchScreen('lobby');
+            return;
+        }
+
+        if (askConfirm && !matchEnded) {
+            if (!confirm('対戦を中断して準備部屋へ戻りますか？（通信は維持されます）')) return;
+        }
+
+        closeResultModal();
+        roomState.myReady = false;
+        roomState.matchLaunching = false;
+
+        TCG.BattleNet.send({
+            type: 'RETURN_TO_ROOM',
+            name: myState.name
+        });
+
+        switchScreen('room');
+        sendRoomUpdate();
+        renderRoomView();
+        addRoomChat('sys', '準備部屋へ戻りました。デッキやルールを変更して再戦できます。');
+    };
+
     function ensureDeckReady() {
         if (activeDeckNames.length === 0) {
-            if (confirm('選択中のデッキが空です。スプレッドシートのカードからテスト用仮デッキを自動生成して開始しますか？')) {
+            if (confirm('選択中のデッキが空です。スプレッドシートのカードからテスト用仮デッキを自動生成してセットしますか？')) {
                 window.generateSampleDeck();
                 return activeDeckNames.length > 0;
             }
@@ -183,19 +658,16 @@
         return true;
     }
 
-    function enterBattleScreen() {
-        document.getElementById('lobby-screen').style.display = 'none';
-        document.getElementById('battle-screen').style.display = 'flex';
-        window.resetGame(false);
-    }
-
-    // ===== ゲーム盤面リセット＆初期ドロー =====
+    // ===== ゲーム盤面リセット（手動テスト用） =====
     window.resetGame = function(ask = true) {
         if (ask && !confirm('自分の盤面を初期状態にリセットしますか？')) return;
 
-        const isSimple = document.getElementById('ruleMode').value === 'simple';
-        const cfg = isSimple ? TCG.CONFIG.RULES.SIMPLE : TCG.CONFIG.RULES.NORMAL;
+        const mode = (TCG.BattleNet.mode === 'solo')
+            ? document.getElementById('ruleMode').value
+            : roomState.ruleMode;
+        const cfg = (mode === 'simple') ? TCG.CONFIG.RULES.SIMPLE : TCG.CONFIG.RULES.NORMAL;
 
+        matchEnded = false;
         myState = createInitialState();
         myState.name = document.getElementById('playerName').value.trim() || 'プレイヤー';
         myState.life = cfg.life;
@@ -286,13 +758,11 @@
     };
 
     function checkLoseConditions() {
+        if (matchEnded) return;
         if (myState.life <= 0) {
-            addLog('sys', '💀 ライフが0になりました！（敗北条件達成）');
-            TCG.BattleNet.send({ type: 'LOG', text: `💀 ${myState.name}のライフが0になりました！` });
-        }
-        if (myState.deck.length === 0) {
-            addLog('sys', '💀 デッキが0枚になりました！（ルール処理により即座に敗北）');
-            TCG.BattleNet.send({ type: 'LOG', text: `💀 ${myState.name}のデッキが0枚になりました！` });
+            triggerMatchEnd(false, `${myState.name}のライフが0になりました。`, true);
+        } else if (myState.deck.length === 0) {
+            triggerMatchEnd(false, `${myState.name}のデッキが0枚になりました（デッキアウト）。`, true);
         }
     }
 
@@ -611,23 +1081,13 @@
         document.getElementById('modal-backdrop').classList.add('open');
     };
 
-    // ===== バースト宣言・コイントス・チャット =====
+    // ===== バースト宣言・チャット =====
     window.declareBurst = function() {
         const type = prompt('発動するバースト種類を入力してください（AB / LB / CB など）', 'AB');
         if (!type) return;
         const msg = `💥 【バースト：${type}】発動を宣言しました！`;
         addLog('me', msg);
         TCG.BattleNet.send({ type: 'LOG', text: `${myState.name}: ${msg}` });
-    };
-
-    window.coinToss = function() {
-        const hostFirst = Math.random() < 0.5;
-        const myIsFirst = (TCG.BattleNet.role === 'guest') ? !hostFirst : hostFirst;
-        myState.isFirstPlayer = myIsFirst;
-        const text = `🪙 先攻・後攻決定：${myState.name} は【${myIsFirst ? '先攻' : '後攻'}】です！`;
-        addLog('sys', text);
-        TCG.BattleNet.send({ type: 'COIN_RESULT', senderIsFirst: myIsFirst, senderName: myState.name });
-        renderAll();
     };
 
     window.sendChat = function() {
@@ -664,25 +1124,104 @@
     }
 
     function handleIncomingMessage(msg) {
-        if (msg.type === 'SYNC_STATE') {
-            oppState = msg.state;
-            if (msg.logText) addLog('opp', msg.logText);
-            renderOpponent();
-        } else if (msg.type === 'LOG') {
-            addLog('opp', msg.text);
-        } else if (msg.type === 'DIRECT_ATTACK') {
-            pendingDamageAmount = msg.damage;
-            document.getElementById('damage-alert-text').textContent =
-                `⚔️ 相手の「${msg.attacker}」から直接攻撃！（打点: ${msg.damage}）バースト等の処理後に適用してください`;
-            document.getElementById('btnApplyDamage').onclick = () => {
-                window.changeLife(-pendingDamageAmount);
-                window.dismissDamageAlert();
-            };
-            document.getElementById('damage-alert').style.display = 'flex';
-        } else if (msg.type === 'COIN_RESULT') {
-            myState.isFirstPlayer = !msg.senderIsFirst;
-            addLog('sys', `🪙 先攻・後攻決定：あなたは【${myState.isFirstPlayer ? '先攻' : '後攻'}】です！（${msg.senderName}が${msg.senderIsFirst ? '先攻' : '後攻'}）`);
-            renderAll();
+        if (!msg || !msg.type) return;
+
+        switch (msg.type) {
+            case 'ROOM_FULL':
+                alert('その準備部屋はすでに満員（2人接続済み）です。別の合言葉をお使いください。');
+                TCG.BattleNet.disconnect();
+                setConnBadge('待機中', '');
+                switchScreen('lobby');
+                break;
+
+            case 'ROOM_HELLO':
+                roomState.oppConnected = true;
+                roomState.oppName = msg.name || '対戦相手';
+                roomState.oppDeckName = msg.deckName || '未選択';
+                roomState.oppDeckCount = msg.deckCount || 0;
+                roomState.oppReady = !!msg.ready;
+                if (TCG.BattleNet.role === 'guest' && msg.ruleMode) {
+                    roomState.ruleMode = msg.ruleMode;
+                    roomState.firstOrderMode = msg.firstOrderMode || 'random';
+                }
+                addRoomChat('sys', `${roomState.oppName} が準備部屋に合流しました！`);
+                renderRoomView();
+                checkAutoStartMatch();
+                break;
+
+            case 'ROOM_UPDATE':
+                roomState.oppName = msg.name || roomState.oppName;
+                roomState.oppDeckName = msg.deckName || '未選択';
+                roomState.oppDeckCount = msg.deckCount || 0;
+                roomState.oppReady = !!msg.ready;
+                renderRoomView();
+                checkAutoStartMatch();
+                break;
+
+            case 'ROOM_SETTINGS':
+                if (TCG.BattleNet.role === 'guest') {
+                    roomState.ruleMode = msg.ruleMode || 'normal';
+                    roomState.firstOrderMode = msg.firstOrderMode || 'random';
+                    roomState.myReady = false;
+                    roomState.oppReady = false;
+                    const ruleLabel = roomState.ruleMode === 'simple' ? '簡易テスト(20枚/ライフ10)' : '通常(40枚/ライフ20)';
+                    const orderLabel = roomState.firstOrderMode === 'random' ? '自動ランダム' : (roomState.firstOrderMode === 'host' ? 'ホスト先攻' : 'ゲスト先攻');
+                    addRoomChat('sys', `ホストがルールを変更しました：${ruleLabel} ／ 先攻決定: ${orderLabel}（確認のため準備完了をリセットしました）`);
+                    renderRoomView();
+                }
+                break;
+
+            case 'ROOM_CHAT':
+                addRoomChat('opp', msg.text);
+                break;
+
+            case 'START_MATCH': {
+                const myIsFirst = (TCG.BattleNet.role === 'host') ? !!msg.hostIsFirst : !msg.hostIsFirst;
+                roomState.ruleMode = msg.ruleMode || roomState.ruleMode;
+                launchMatch({
+                    ruleMode: roomState.ruleMode,
+                    myIsFirst: myIsFirst,
+                    isSolo: false
+                });
+                break;
+            }
+
+            case 'MATCH_END':
+                // 相手が勝った＝自分の敗北、相手が負けた＝自分の勝利
+                triggerMatchEnd(!msg.senderWon, msg.reason || '試合が終了しました。', false);
+                break;
+
+            case 'RETURN_TO_ROOM':
+                roomState.oppReady = false;
+                if (currentView === 'battle') {
+                    addLog('sys', `🏠 ${msg.name || '対戦相手'} が準備部屋へ戻りました。`);
+                } else {
+                    addRoomChat('sys', `🏠 ${msg.name || '対戦相手'} が準備部屋へ戻ってきました。`);
+                    sendRoomUpdate();
+                    renderRoomView();
+                }
+                break;
+
+            case 'SYNC_STATE':
+                oppState = msg.state;
+                if (msg.logText) addLog('opp', msg.logText);
+                renderOpponent();
+                break;
+
+            case 'LOG':
+                addLog('opp', msg.text);
+                break;
+
+            case 'DIRECT_ATTACK':
+                pendingDamageAmount = msg.damage;
+                document.getElementById('damage-alert-text').textContent =
+                    `⚔️ 相手の「${msg.attacker}」から直接攻撃！（打点: ${msg.damage}）バースト等の処理後に適用してください`;
+                document.getElementById('btnApplyDamage').onclick = () => {
+                    window.changeLife(-pendingDamageAmount);
+                    window.dismissDamageAlert();
+                };
+                document.getElementById('damage-alert').style.display = 'flex';
+                break;
         }
     }
 
@@ -692,7 +1231,7 @@
 
     // ===== 描画処理 =====
     function renderAll() {
-        document.getElementById('my-name-label').textContent = myState.name + (myState.isFirstPlayer ? '（先攻）' : '');
+        document.getElementById('my-name-label').textContent = myState.name + (myState.isFirstPlayer ? '（先攻）' : '（後攻）');
         document.getElementById('my-turn-info').textContent = `Turn ${myState.turn}`;
         document.getElementById('my-life').textContent = myState.life;
         document.getElementById('my-deck-count').textContent = myState.deck.length;
@@ -742,7 +1281,7 @@
 
     function renderOpponent() {
         if (!oppState) return;
-        document.getElementById('opp-name').textContent = oppState.name + (oppState.isFirstPlayer ? '（先攻）' : '');
+        document.getElementById('opp-name').textContent = oppState.name + (oppState.isFirstPlayer ? '（先攻）' : '（後攻）');
         document.getElementById('opp-turn-badge').textContent = `Turn ${oppState.turn}`;
         document.getElementById('opp-life').textContent = oppState.life;
         document.getElementById('opp-deck-count').textContent = oppState.deckCount;
