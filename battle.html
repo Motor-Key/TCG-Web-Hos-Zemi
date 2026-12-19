@@ -3,10 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>オリジナルTCG オンライン対戦盤面 v2.3</title>
+    <title>オリジナルTCG オンライン対戦盤面 v2.4</title>
     <!-- PeerJS (非同期読み込みにしてデッキ読込をブロックしない) -->
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" async></script>
-    <link rel="stylesheet" href="css/battle.css?v=6.3">
+    <link rel="stylesheet" href="css/battle.css?v=6.4">
 </head>
 <body>
 
@@ -77,13 +77,20 @@
             <div class="lobby-box" style="margin-bottom: 0;">
                 <h3>3. 1人回し（オフラインテスト）</h3>
                 <p class="muted-note">通信なしでデッキの初手・EN染め・開幕進行をテストできます。</p>
-                <div class="row-flex">
+                <div class="row-flex" style="margin-bottom: 8px;">
                     <select id="soloOrderMode">
                         <option value="random">先攻・後攻：ランダム自動決定</option>
                         <option value="first">先攻で開始（1T目ドローなし）</option>
                         <option value="second">後攻で開始</option>
                     </select>
-                    <button class="btn-gray" onclick="startSoloMode()">🃏 1人回しを開始</button>
+                    <select id="soloStepMode">
+                        <option value="effects" selected>ステップ確認：効果時のみ停止</option>
+                        <option value="auto">ステップ確認：自動送り（ノンストップ）</option>
+                        <option value="always">ステップ確認：毎回停止</option>
+                    </select>
+                </div>
+                <div class="row-flex">
+                    <button class="btn-gray" style="flex:1;" onclick="startSoloMode()">🃏 1人回しを開始</button>
                 </div>
             </div>
         </div>
@@ -163,13 +170,23 @@
                         </select>
                     </div>
                 </div>
-                <div class="row-flex">
+                <div class="row-flex" style="margin-bottom: 8px;">
                     <div style="flex: 1; min-width: 170px;">
                         <label class="field-label" for="roomOrderMode">先攻・後攻の決定方法</label>
                         <select id="roomOrderMode" onchange="onHostSettingsChange()">
                             <option value="random">🪙 自動ランダム決定（デフォルト）</option>
                             <option value="host">ホスト先攻で固定</option>
                             <option value="guest">ゲスト先攻で固定</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="row-flex">
+                    <div style="flex: 1; min-width: 170px;">
+                        <label class="field-label" for="roomStepMode">ステップ確認（開始時／終了時処理）</label>
+                        <select id="roomStepMode" onchange="onHostSettingsChange()">
+                            <option value="effects" selected>効果検出時のみ停止（おすすめ）</option>
+                            <option value="auto">自動送り（ノンストップ）</option>
+                            <option value="always">毎回停止して確認</option>
                         </select>
                     </div>
                 </div>
@@ -195,7 +212,7 @@
         <!-- 相手側エリア（ソロ時は丸ごと非表示） -->
         <div class="opponent-wrapper" id="opponent-area">
             <!-- 相手ステータス＋EN 統合バー -->
-            <div class="compact-bar opp-bar">
+            <div class="compact-bar opp-bar" id="opp-status-bar">
                 <div class="bar-player-info">
                     <strong id="opp-name">対戦相手</strong>
                     <span id="opp-turn-badge" class="turn-tag">T0</span>
@@ -225,8 +242,37 @@
             </div>
         </div>
 
-        <!-- 中央：通知バナー ＆ 操作バー -->
+        <!-- 中央：ステップ確認バー・通知バナー・操作バー -->
         <div class="center-strip">
+            <!-- ターン＆ステップ確認バー -->
+            <div class="step-bar">
+                <div class="step-bar-left">
+                    <span id="turn-owner-pill" class="turn-owner-pill">自分のターン T0</span>
+                    <div class="step-track">
+                        <span id="step-pill-start" class="step-pill">① スタート</span>
+                        <span class="step-arrow">▸</span>
+                        <span id="step-pill-main" class="step-pill active">② メイン</span>
+                        <span class="step-arrow">▸</span>
+                        <span id="step-pill-end" class="step-pill">③ エンド</span>
+                    </div>
+                </div>
+                <div class="step-bar-right">
+                    <select id="battleStepMode" class="mini-select" onchange="onBattleStepModeChange()" title="開始時・終了時の確認停止モード">
+                        <option value="effects">確認: 効果時</option>
+                        <option value="auto">確認: 自動送り</option>
+                        <option value="always">確認: 毎回停止</option>
+                    </select>
+                    <button id="btnTurnLock" class="btn-gray btn-xs" onclick="toggleFreeControl()" title="相手ターン中の誤操作ロックを切り替え（カード効果の割り込み用）">🔒 ターン制限</button>
+                </div>
+            </div>
+
+            <!-- 開始時／終了時処理の一時停止確認バナー -->
+            <div id="step-confirm-banner" class="step-confirm-banner">
+                <span id="step-confirm-text"></span>
+                <button class="btn-green btn-xs" id="btnStepConfirmProceed">次へ進む ▶</button>
+            </div>
+
+            <!-- ダメージ通知バー -->
             <div id="damage-alert" class="damage-alert">
                 <span id="damage-alert-text"></span>
                 <div class="row-flex" style="gap: 4px; flex-wrap: nowrap;">
@@ -235,17 +281,13 @@
                 </div>
             </div>
 
-            <div id="dye-banner" class="dye-banner">
-                <span id="dye-banner-text">🎨 染めたい「無色ENスロット」をクリックしてください</span>
-                <button class="btn-gray btn-xs" onclick="cancelDyeMode()">キャンセル</button>
-            </div>
-
+            <!-- メイン操作バー -->
             <div class="action-bar">
                 <div class="action-group">
-                    <button class="btn-green btn-sm" onclick="doStartStep()" title="スタンド・EN回復・無色EN+1・1ドローを一括実行">▶ スタート一括</button>
+                    <button id="btnEndStep" class="btn-green btn-sm" onclick="doEndStep()" title="エンドステップへ移行し、相手のスタートステップを自動実行">⏭ ターン終了</button>
                     <button class="btn-sm" onclick="drawCard()">🃏 1ドロー</button>
                     <button class="btn-warn btn-sm" onclick="declareBurst()">💥 バースト</button>
-                    <button class="btn-gray btn-sm" onclick="doEndStep()">⏭ ターン終了</button>
+                    <button id="btnManualStart" class="btn-gray btn-xs" onclick="doStartStep()" title="手動でスタートステップ処理を実行（通常は自動で進みます）">▶ スタート手動</button>
                 </div>
                 <div class="action-group">
                     <button class="btn-gray btn-xs" onclick="resetGame()" title="自分の盤面のみ初期化">🔄 リセット</button>
@@ -265,7 +307,7 @@
         </div>
 
         <!-- 自分ステータス＋EN 統合バー -->
-        <div class="compact-bar my-bar">
+        <div class="compact-bar my-bar" id="my-status-bar">
             <div class="bar-player-info">
                 <strong id="my-name-label">自分</strong>
                 <span id="my-turn-info" class="turn-tag me">T0</span>
@@ -293,7 +335,7 @@
         <!-- 自分の手札（横並び・ホバー浮き上がり） -->
         <div class="hand-zone">
             <div class="zone-title">
-                <span>自分の手札（クリックでプレイ・EN染め）</span>
+                <span>自分の手札（クリックでプレイ・左から自動EN染め）</span>
                 <span id="dye-status-text" class="dye-status-pill">EN染め：未使用</span>
             </div>
             <div class="hand-list" id="my-hand-list"></div>
@@ -349,6 +391,12 @@
     </aside>
 </section>
 
+<!-- ターン切替トースト（非ブロッキング） -->
+<div id="turn-toast" class="turn-toast">
+    <div id="turn-toast-main" class="turn-toast-main">YOUR TURN</div>
+    <div id="turn-toast-sub" class="turn-toast-sub">Turn 1</div>
+</div>
+
 <!-- 開幕：先攻・後攻発表バナーオーバーレイ -->
 <div id="match-banner" class="match-banner-overlay">
     <div class="match-banner-box">
@@ -382,10 +430,10 @@
 </div>
 
 <!-- 共通JS＋対戦JS -->
-<script src="js/config.js?v=6.3"></script>
-<script src="js/card-db.js?v=6.3"></script>
-<script src="js/deck-storage.js?v=6.3"></script>
-<script src="js/battle-net.js?v=6.3"></script>
-<script src="js/battle-core.js?v=6.3"></script>
+<script src="js/config.js?v=6.4"></script>
+<script src="js/card-db.js?v=6.4"></script>
+<script src="js/deck-storage.js?v=6.4"></script>
+<script src="js/battle-net.js?v=6.4"></script>
+<script src="js/battle-core.js?v=6.4"></script>
 </body>
 </html>
