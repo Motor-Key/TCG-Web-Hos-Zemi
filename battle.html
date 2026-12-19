@@ -3,10 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>オリジナルTCG オンライン対戦盤面 v2</title>
+    <title>オリジナルTCG オンライン対戦盤面 v2.1</title>
     <!-- PeerJS (非同期読み込みにしてデッキ読込をブロックしない) -->
     <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" async></script>
-    <link rel="stylesheet" href="css/battle.css?v=6.0">
+    <link rel="stylesheet" href="css/battle.css?v=6.1">
 </head>
 <body>
 
@@ -18,19 +18,23 @@
     <div id="connection-status" class="status-badge">待機中</div>
 </header>
 
-<!-- ===== ロビー画面 ===== -->
+<!-- ===== 1. エントランス（ロビー）画面 ===== -->
 <section id="lobby-screen">
-    <h1>対戦準備・合言葉マッチング</h1>
+    <h1>対戦エントランス・合言葉マッチング</h1>
 
     <div class="lobby-box">
-        <h3>1. 使用デッキ選択（複数デッキ対応）</h3>
+        <h3>1. プレイヤー名 ＆ デッキ選択</h3>
         <div id="deck-load-info" style="font-size: 14px; margin-bottom: 10px;">🔄 スプレッドシートと保存デッキを読み込み中...</div>
 
         <div class="row-flex" style="margin-bottom: 10px;">
-            <select id="lobbyDeckSelect" onchange="onLobbyDeckChange()">
+            <input type="text" id="playerName" placeholder="プレイヤー名" value="プレイヤー">
+        </div>
+
+        <div class="row-flex" style="margin-bottom: 10px;">
+            <select id="lobbyDeckSelect" onchange="onDeckSelectChange('lobby')">
                 <option value="">デッキ読み込み中...</option>
             </select>
-            <button class="btn-gray btn-sm" onclick="importDeckCodeInLobby()">📥 デッキコードから読込</button>
+            <button class="btn-gray btn-sm" onclick="importDeckCodeInBattle()">📥 デッキコードから読込</button>
         </div>
 
         <div class="row-flex">
@@ -43,20 +47,17 @@
     </div>
 
     <div class="lobby-box">
-        <h3>2. オンライン対戦（合言葉で合流）</h3>
+        <h3>2. オンライン対戦（合言葉で準備部屋へ集合）</h3>
         <div class="row-flex" style="margin-bottom: 10px;">
-            <input type="text" id="playerName" placeholder="プレイヤー名" value="プレイヤー">
+            <input type="text" id="roomPassphrase" placeholder="合言葉を入力（例: ゼミテスト1）" onkeyup="if(event.key==='Enter') startRoom('host')">
             <select id="transportMode" style="max-width: 220px;">
                 <option value="peerjs">通信方式: PeerJS (登録不要)</option>
                 <option value="firebase" disabled>Firebase (今後接続予定)</option>
             </select>
         </div>
-        <div class="row-flex" style="margin-bottom: 10px;">
-            <input type="text" id="roomPassphrase" placeholder="合言葉を入力（例: ゼミテスト1）">
-        </div>
         <div class="row-flex">
-            <button class="btn-green" id="btnHost" onclick="startRoom('host')">🏠 ルームを作る（ホスト）</button>
-            <button id="btnJoin" onclick="startRoom('guest')">🚪 ルームに参加（ゲスト）</button>
+            <button class="btn-green" id="btnHost" onclick="startRoom('host')">🏠 準備部屋を作る（ホスト）</button>
+            <button id="btnJoin" onclick="startRoom('guest')">🚪 準備部屋に参加（ゲスト）</button>
         </div>
         <p id="lobby-msg" style="font-size: 13px; color: #fde68a; margin: 10px 0 0 0;"></p>
     </div>
@@ -64,13 +65,108 @@
     <div class="lobby-box">
         <h3>3. 1人回し（オフラインテスト）</h3>
         <p style="font-size: 13px; color: var(--text-sub); margin: 0 0 10px 0;">
-            通信なしで自分のデッキの動き・EN染め・初手確率をテストできます。
+            通信なしでデッキの動き・EN染め・開幕進行をテストできます。
         </p>
-        <button class="btn-gray" onclick="startSoloMode()">🃏 1人回しを開始する</button>
+        <div class="row-flex">
+            <select id="soloOrderMode" style="max-width: 240px;">
+                <option value="random">先攻・後攻：ランダム自動決定</option>
+                <option value="first">先攻で開始（1T目ドローなし）</option>
+                <option value="second">後攻で開始</option>
+            </select>
+            <button class="btn-gray" onclick="startSoloMode()">🃏 1人回しを開始する</button>
+        </div>
     </div>
 </section>
 
-<!-- ===== バトル盤面画面 ===== -->
+<!-- ===== 2. 対戦開始前部屋（準備部屋）画面 ===== -->
+<section id="room-screen">
+    <div class="room-header-bar">
+        <div>
+            <h1 style="margin: 0; font-size: 20px; border: none; padding: 0;">🏠 対戦開始前部屋（準備ロビー）</h1>
+            <div style="font-size: 13px; color: var(--text-sub); margin-top: 4px;">
+                合言葉: <strong id="room-pass-display" style="color: #93c5fd;">-</strong>
+                <button class="btn-gray btn-sm" style="margin-left: 8px; padding: 2px 8px;" onclick="copyRoomPassphrase()">📋 コピー</button>
+            </div>
+        </div>
+        <button class="btn-red btn-sm" onclick="leaveRoom()">🚪 部屋を解散・退室</button>
+    </div>
+
+    <!-- 2人の待機＆準備状況 -->
+    <div class="room-players-grid">
+        <!-- 自分カード -->
+        <div class="room-player-card me" id="room-card-me">
+            <div class="room-card-top">
+                <span class="role-badge" id="room-me-role">ホスト</span>
+                <span class="ready-badge waiting" id="room-me-ready">準備中</span>
+            </div>
+            <div class="room-player-name" id="room-me-name">プレイヤー</div>
+            <div class="room-deck-meta" id="room-me-deck">デッキ未選択</div>
+        </div>
+
+        <div class="room-vs-badge">VS</div>
+
+        <!-- 相手カード -->
+        <div class="room-player-card opp" id="room-card-opp">
+            <div class="room-card-top">
+                <span class="role-badge" id="room-opp-role">ゲスト</span>
+                <span class="ready-badge offline" id="room-opp-ready">未接続</span>
+            </div>
+            <div class="room-player-name" id="room-opp-name">対戦相手を待っています...</div>
+            <div class="room-deck-meta" id="room-opp-deck">同じ合言葉で「参加」すると合流します</div>
+        </div>
+    </div>
+
+    <!-- 自分のデッキ切替 ＆ 準備完了ボタン -->
+    <div class="lobby-box">
+        <h3>1. 自分のデッキ準備（試合ごとに変更可能）</h3>
+        <div class="row-flex" style="margin-bottom: 10px;">
+            <select id="roomDeckSelect" onchange="onDeckSelectChange('room')"></select>
+            <button class="btn-gray btn-sm" onclick="importDeckCodeInBattle()">📥 コード読込</button>
+            <button class="btn-gray btn-sm" onclick="generateSampleDeck()">🧪 仮デッキ生成</button>
+        </div>
+        <div id="room-deck-warning" style="font-size: 12px; color: #fcd34d; margin-bottom: 10px;"></div>
+        <div class="room-ready-action">
+            <button class="btn-green room-ready-btn" id="btnToggleReady" onclick="toggleMyReady()">✅ 準備完了にする</button>
+            <div id="room-start-hint" style="font-size: 13px; color: var(--text-sub); margin-top: 8px;">
+                両プレイヤーが「準備完了」になると、先攻・後攻を自動決定して対戦が始まります。
+            </div>
+        </div>
+    </div>
+
+    <!-- ルール設定（ホストが変更→ゲストへ自動同期） -->
+    <div class="lobby-box">
+        <h3>2. 対戦ルール設定 <span id="room-settings-note" style="font-size: 12px; color: var(--text-sub); font-weight: normal;">（ホストが変更可能）</span></h3>
+        <div class="row-flex">
+            <div style="flex: 1; min-width: 200px;">
+                <label class="room-label">ルール形式</label>
+                <select id="roomRuleMode" onchange="onHostSettingsChange()">
+                    <option value="normal">通常ルール（40枚 / ライフ20 / 初手5枚）</option>
+                    <option value="simple">簡易テストルール（20枚 / ライフ10 / 初手4枚）</option>
+                </select>
+            </div>
+            <div style="flex: 1; min-width: 200px;">
+                <label class="room-label">先攻・後攻の決定方法</label>
+                <select id="roomOrderMode" onchange="onHostSettingsChange()">
+                    <option value="random">🪙 自動ランダム決定（デフォルト）</option>
+                    <option value="host">ホスト先攻で固定</option>
+                    <option value="guest">ゲスト先攻で固定</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <!-- 準備部屋チャット＆お知らせ -->
+    <div class="lobby-box" style="margin-bottom: 0;">
+        <h3>3. 準備部屋チャット</h3>
+        <div class="room-chat-log" id="room-chat-log"></div>
+        <div class="chat-box" style="padding: 8px 0 0 0; border-top: none;">
+            <input type="text" id="roomChatInput" placeholder="相手と相談（例: 次は20枚テストで行こう）..." onkeyup="if(event.key==='Enter') sendRoomChat()">
+            <button class="btn-sm" onclick="sendRoomChat()">送信</button>
+        </div>
+    </div>
+</section>
+
+<!-- ===== 3. バトル盤面画面 ===== -->
 <section id="battle-screen">
     <div class="battle-main">
 
@@ -118,8 +214,9 @@
             <button class="btn-sm" onclick="drawCard()">🃏 1枚ドロー</button>
             <button class="btn-warn btn-sm" onclick="declareBurst()">💥 バースト宣言</button>
             <button class="btn-gray btn-sm" onclick="doEndStep()">⏭ ターン終了</button>
-            <button class="btn-gray btn-sm" onclick="coinToss()">🪙 先攻/後攻決め</button>
             <button class="btn-gray btn-sm" onclick="resetGame()">🔄 盤面リセット</button>
+            <button class="btn-red btn-sm" id="btnSurrender" onclick="surrenderMatch()">🏳️ 投了</button>
+            <button class="btn-gray btn-sm" id="btnBackToRoom" onclick="returnToPrepRoom(true)">🏠 準備部屋へ</button>
         </div>
 
         <!-- EN染めモード案内 -->
@@ -188,6 +285,28 @@
     </aside>
 </section>
 
+<!-- 開幕：先攻・後攻発表バナーオーバーレイ -->
+<div id="match-banner" class="match-banner-overlay">
+    <div class="match-banner-box">
+        <div class="match-banner-sub" id="match-banner-sub">MATCH START</div>
+        <div class="match-banner-main" id="match-banner-main">あなたは【先攻】です！</div>
+        <div class="match-banner-detail" id="match-banner-detail">初期手札を配り、先攻1ターン目を開始します...</div>
+    </div>
+</div>
+
+<!-- 決着リザルトモーダル -->
+<div id="result-modal" class="modal-backdrop">
+    <div class="modal-card" style="text-align: center;">
+        <div id="result-icon" style="font-size: 42px; margin-bottom: 6px;">🏆</div>
+        <h2 id="result-title" style="margin: 0 0 8px 0;">VICTORY!</h2>
+        <p id="result-reason" style="color: var(--text-sub); font-size: 14px; margin: 0 0 18px 0;"></p>
+        <div class="modal-actions">
+            <button class="btn-green" id="btnResultReturnRoom" onclick="returnToPrepRoom(false)">🏠 準備部屋へ戻る（そのまま再戦）</button>
+            <button class="btn-gray" onclick="closeResultModal()">盤面・ログを確認する</button>
+        </div>
+    </div>
+</div>
+
 <!-- カード操作・詳細モーダル -->
 <div id="modal-backdrop" class="modal-backdrop" onclick="if(event.target===this) closeModal()">
     <div class="modal-card">
@@ -199,10 +318,10 @@
 </div>
 
 <!-- 共通JS＋対戦JS -->
-<script src="js/config.js?v=6.0"></script>
-<script src="js/card-db.js?v=6.0"></script>
-<script src="js/deck-storage.js?v=6.0"></script>
-<script src="js/battle-net.js?v=6.0"></script>
-<script src="js/battle-core.js?v=6.0"></script>
+<script src="js/config.js?v=6.1"></script>
+<script src="js/card-db.js?v=6.1"></script>
+<script src="js/deck-storage.js?v=6.1"></script>
+<script src="js/battle-net.js?v=6.1"></script>
+<script src="js/battle-core.js?v=6.1"></script>
 </body>
 </html>
