@@ -28,6 +28,11 @@
     let pendingDamageAmount = 0;
     let bannerTimer = null;
 
+    // サイドバー＆ログ折りたたみ状態
+    let isLogCollapsed = false;
+    let isSidebarCollapsed = false;
+    let unreadLogCount = 0;
+
     function createInitialState() {
         return {
             name: 'プレイヤー',
@@ -499,6 +504,7 @@
         closeResultModal();
         dismissDamageAlert();
         resetCardPreview();
+        resetUnreadLogs();
 
         const cfg = (ruleMode === 'simple') ? TCG.CONFIG.RULES.SIMPLE : TCG.CONFIG.RULES.NORMAL;
 
@@ -1384,13 +1390,71 @@
 
     function addLog(kind, text) {
         const list = document.getElementById('log-list');
+        if (!list) return;
         const div = document.createElement('div');
         div.className = `log-entry ${kind}`;
         const time = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
         div.textContent = `[${time}] ${text}`;
         list.appendChild(div);
         list.scrollTop = list.scrollHeight;
+
+        if (isLogCollapsed || isSidebarCollapsed) {
+            unreadLogCount += 1;
+            updateUnreadBadges();
+        }
     }
+
+    function resetUnreadLogs() {
+        unreadLogCount = 0;
+        updateUnreadBadges();
+    }
+
+    function updateUnreadBadges() {
+        const logBadge = document.getElementById('log-unread-badge');
+        const sideBadge = document.getElementById('sidebar-unread-badge');
+        const show = unreadLogCount > 0;
+        const label = unreadLogCount > 99 ? '99+' : String(unreadLogCount);
+        if (logBadge) {
+            logBadge.textContent = label;
+            logBadge.style.display = (show && isLogCollapsed) ? 'inline-block' : 'none';
+        }
+        if (sideBadge) {
+            sideBadge.textContent = label;
+            sideBadge.style.display = (show && isSidebarCollapsed) ? 'inline-block' : 'none';
+        }
+    }
+
+    window.toggleLogPanel = function() {
+        isLogCollapsed = !isLogCollapsed;
+        const logPanel = document.getElementById('log-panel');
+        const sideContent = document.getElementById('sidebar-content');
+        const btn = document.getElementById('btnToggleLog');
+        if (logPanel) logPanel.classList.toggle('collapsed', isLogCollapsed);
+        if (sideContent) sideContent.classList.toggle('log-is-collapsed', isLogCollapsed);
+        if (btn) btn.textContent = isLogCollapsed ? '▲ 開く' : '▼ 畳む';
+
+        if (!isLogCollapsed && !isSidebarCollapsed) {
+            resetUnreadLogs();
+            const list = document.getElementById('log-list');
+            if (list) list.scrollTop = list.scrollHeight;
+        } else {
+            updateUnreadBadges();
+        }
+    };
+
+    window.toggleSidebar = function() {
+        isSidebarCollapsed = !isSidebarCollapsed;
+        const sidebar = document.getElementById('battle-sidebar');
+        if (sidebar) sidebar.classList.toggle('sidebar-collapsed', isSidebarCollapsed);
+
+        if (!isSidebarCollapsed && !isLogCollapsed) {
+            resetUnreadLogs();
+            const list = document.getElementById('log-list');
+            if (list) list.scrollTop = list.scrollHeight;
+        } else {
+            updateUnreadBadges();
+        }
+    };
 
     function setConnBadge(text, cls) {
         const el = document.getElementById('connection-status');
